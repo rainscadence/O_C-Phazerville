@@ -4,10 +4,12 @@
 #include "MidiPitch.h"
 #include "NativeIngress.h"
 #include "ChordStore.h"
+#include "MutationReceipts.h"
 #include "TxiRaw.h"
 #include "TxoEngine.h"
 #include "../ii/InterruptLock.h"
 #include "../ii/compact.h"
+#include "../quantizer/QuantizerCommand.h"
 
 namespace txi2c2midi {
 #if defined(ARDUINO_TEENSY41)
@@ -27,6 +29,7 @@ class MidiFollower {
     control_.Clear();
     Txi().Clear();
     ingress_.Clear();
+    mutation_receipts.Clear();
     ClearCompact();
     quantizer_scale_count_ = quantizer_scale_count;
     Wire.onReceive(Receive); Wire.onRequest(Request);
@@ -45,6 +48,7 @@ class MidiFollower {
     NVIC_CLEAR_PENDING(IRQ_LPI2C1);
     active_ = false;
     ingress_.Clear();
+    mutation_receipts.Clear();
     ClearCompact();
     quantizer_scale_count_ = 0;
     Wire.onReceive(nullptr); Wire.onRequest(nullptr);
@@ -60,6 +64,10 @@ class MidiFollower {
   static void Service(Sink& sink, Monitor& monitor, uint32_t now) {
     struct UnsupportedQuantizer {
       bool ApplyQuantizerWire(const pc_qtz_request&) { return false; }
+      OC::QuantizerCommandResult ApplyQuantizerCapture(
+          const pc_qtz_request&, uint16_t) {
+        return OC::QuantizerCommandResult::Unsupported;
+      }
     } quantizer;
     Service(sink,monitor,quantizer,now);
   }
@@ -90,7 +98,26 @@ class MidiFollower {
             Txo().Receive(item.bytes,item.size);
             break;
           case NativeIngress<phz::ii::InterruptLock>::Kind::Quantizer:
-            quantizer.ApplyQuantizerWire(item.quantizer);
+            if (item.quantizer.op == PC_QTZ_CAPTURE_CHORD) {
+              uint16_t mask = 0;
+              OC::QuantizerCommandResult result =
+                  OC::QuantizerCommandResult::Unavailable;
+              if (chord_store.PitchClassMask(
+                      unsigned(item.quantizer.source_chord - 1), mask))
+                result = quantizer.ApplyQuantizerCapture(item.quantizer, mask);
+              uint8_t status = PC_UNSUPPORTED;
+              if (result == OC::QuantizerCommandResult::Applied)
+                status = PC_ADMITTED;
+              else if (result == OC::QuantizerCommandResult::Invalid)
+                status = PC_ARGUMENT;
+              else if (result == OC::QuantizerCommandResult::Unavailable)
+                status = PC_UNAVAILABLE;
+              mutation_receipts.Complete(
+                  PC_FAMILY_QUANTIZER,item.quantizer.op,
+                  item.quantizer.tag,status);
+            } else {
+              quantizer.ApplyQuantizerWire(item.quantizer);
+            }
             break;
           case NativeIngress<phz::ii::InterruptLock>::Kind::Chord:
             pc_midi_request chord;
@@ -129,11 +156,10 @@ class MidiFollower {
     Txo().Snapshot(values);
   }
  private:
-  static void Receive(int count)
 #if defined(ARDUINO_TEENSY41)
-      __attribute__((noinline,noclone,section(".flashmem")))
+  __attribute__((noinline,noclone,used,section(".flashmem")))
 #endif
-  {
+  static void Receive(int count) {
     phz::ii::InterruptLock lock;
     if (!active_) return;
     const bool valid = count >= 4 && count <= 16 && Wire.available() == count;
@@ -169,9 +195,20 @@ class MidiFollower {
           if ((request.op == PC_QTZ_SCALE || request.op == PC_QTZ_REPLACE) &&
               request.scale >= quantizer_scale_count_)
             status = PC_ARGUMENT;
-          else if (request.op == PC_QTZ_CAPTURE_CHORD)
-            status = PC_UNSUPPORTED;
-          else if (!ingress_.CaptureQuantizer(request))
+          else if (request.op == PC_QTZ_CAPTURE_CHORD) {
+            bool enqueue = false;
+            bool completion = false;
+            status = mutation_receipts.Begin(
+                PC_FAMILY_QUANTIZER,request.op,request.tag,
+                uint16_t(uint16_t(request.slot) << 8 | request.source_chord),
+                enqueue,completion);
+            if (enqueue && !ingress_.CaptureQuantizer(request)) {
+              mutation_receipts.Cancel(
+                  PC_FAMILY_QUANTIZER,request.op,request.tag);
+              status = PC_FULL;
+            }
+            compact_mutation_completion_ = completion;
+          } else if (!ingress_.CaptureQuantizer(request))
             status = PC_FULL;
           SelectCompactMutation(
               PC_FAMILY_QUANTIZER,request.op,request.tag,status);
@@ -209,11 +246,10 @@ class MidiFollower {
       ClearCompact();
     }
   }
-  static void Request()
 #if defined(ARDUINO_TEENSY41)
-      __attribute__((noinline,noclone,section(".flashmem")))
+  __attribute__((noinline,noclone,used,section(".flashmem")))
 #endif
-  {
+  static void Request() {
     phz::ii::InterruptLock lock;
     if (!active_) return;
     if (compact_mutation_selected_) {
@@ -225,7 +261,10 @@ class MidiFollower {
       const uint8_t reply[9] = {
         0x52,1,family,op,uint8_t(tag >> 8),uint8_t(tag),status,0,0
       };
-      Wire.write(reply,sizeof reply);
+      const bool written = Wire.write(reply,sizeof reply) == sizeof reply;
+      if (written && compact_mutation_completion_)
+        mutation_receipts.Forget(family,op,tag);
+      compact_mutation_completion_ = false;
       return;
     }
     if (compact_selected_) {
@@ -274,6 +313,7 @@ class MidiFollower {
   inline static uint8_t compact_mutation_op_=0;
   inline static uint8_t compact_mutation_status_=PC_UNSUPPORTED;
   inline static bool compact_mutation_selected_=false;
+  inline static bool compact_mutation_completion_=false;
   static void SelectCompactMutation(uint8_t family, uint8_t op, uint16_t tag,
                                     uint8_t status) {
     compact_mutation_family_=family;
@@ -290,6 +330,7 @@ class MidiFollower {
     compact_mutation_op_=0;
     compact_mutation_status_=PC_UNSUPPORTED;
     compact_mutation_selected_=false;
+    compact_mutation_completion_=false;
   }
 };
 }

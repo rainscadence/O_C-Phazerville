@@ -102,6 +102,8 @@ OC_APP_CLASS(AppTXI2C2MIDI, TWOCCS("TX"), "TXI2C2MIDI", "TXI2C2MIDI") {
   OC::QuantizerCommandResult ApplyQuantizerCommand(
       const OC::QuantizerCommand& command) override;
   bool ApplyQuantizerWire(const pc_qtz_request& request);
+  OC::QuantizerCommandResult ApplyQuantizerCapture(
+      const pc_qtz_request& request, uint16_t pitch_class_mask);
   bool IiReady() override { return bus_.Registered(); }
   uint8_t IiFamily() const override { return PC_FAMILY_MIDI; }
   uint16_t IiQuantizerScaleCount() const override {
@@ -319,6 +321,14 @@ FLASHMEM bool AppTXI2C2MIDI::ApplyQuantizerWire(
   OC::QuantizerCommand command;
   return phz::ii::DecodeQuantizerRequest(request,command) &&
       ApplyQuantizerCommand(command) == OC::QuantizerCommandResult::Applied;
+}
+FLASHMEM OC::QuantizerCommandResult AppTXI2C2MIDI::ApplyQuantizerCapture(
+    const pc_qtz_request& request, uint16_t pitch_class_mask) {
+  if (request.op != PC_QTZ_CAPTURE_CHORD || request.slot < 1 ||
+      request.slot > OC::QuantizerBank::kCount || !pitch_class_mask)
+    return OC::QuantizerCommandResult::Invalid;
+  return ApplyQuantizerCommand(
+      OC::QuantizerCommand::Capture(request.slot - 1, pitch_class_mask));
 }
 PHZ_REMOTE_CODE phz::remote::UiState AppTXI2C2MIDI::RemoteUiState() const {
   phz::remote::UiState state;
@@ -740,19 +750,40 @@ FLASHMEM void AppTXI2C2MIDI::GetIOConfig(OC::IOConfig& config) const {
 FLASHMEM void AppTXI2C2MIDI::DrawDebugInfo() const {}
 FLASHMEM void AppTXI2C2MIDI::DrawMenu() const {
   if (page_ == 6) {
-    gfxPrint(0,1,"Quantizers"); graphics.drawLine(0,11,127,11);
+    gfxPrint(0,1,quantizer_dirty_ ? "Quantizers *" : "Quantizers");
+    graphics.drawLine(0,11,127,11);
     char line[24];
-    snprintf(line,sizeof(line),"%c Shared: Q%u",
-             quantizer_cursor_ == 0 ? '>' : ' ',
-             unsigned(shared_quantizer_slot_ + 1));
-    gfxPrint(0,16,line);
-    snprintf(line,sizeof(line),"%c Import Quadrants",
-             quantizer_cursor_ == 1 ? '>' : ' ');
-    gfxPrint(0,28,line);
-    gfxPrint(0,40,quantizer_dirty_ ?
-             (quantizer_imported_ ? "Imported * unsaved" :
-                                    "Edited * unsaved") :
-             "Replaces local Q1-Q8");
+    const auto& q=txi2c2midi::quantizer_slots.Get(shared_quantizer_slot_);
+    const unsigned first=quantizer_cursor_ ? 4 : 0;
+    for (unsigned row=0;row<4;++row) {
+      const unsigned field=first+row;
+      if (field==0)
+        snprintf(line,sizeof(line),"> Shared source: Q%u",
+                 unsigned(shared_quantizer_slot_+1));
+      else if (field==1)
+        snprintf(line,sizeof(line),"  Scale: %s",OC::scale_names_short[q.scale]);
+      else if (field==2)
+        snprintf(line,sizeof(line),"  Root:%s Oct:%+d",
+                 txi2c2midi_ui::note_names[q.root],int(q.octave));
+      else if (field==3)
+        snprintf(line,sizeof(line),"  Mask: 0x%04X",unsigned(q.mask));
+      else if (field==4) {
+        if (q.range.enabled())
+          snprintf(line,sizeof(line),"  Range: %+d..%+d",
+                   int(q.range.low()),int(q.range.high()));
+        else
+          snprintf(line,sizeof(line),"  Range: Off");
+      } else if (field==5)
+        snprintf(line,sizeof(line),"  Bank: App-local");
+      else if (field==6)
+        snprintf(line,sizeof(line),"  State: %s",
+                 quantizer_dirty_ ?
+                   (quantizer_imported_ ? "Imported *" : "Edited *") :
+                   "Saved");
+      else
+        snprintf(line,sizeof(line),"> Import Quadrants");
+      gfxPrint(0,14+row*10,line);
+    }
     graphics.drawLine(0,54,127,54);
     if (quantizer_editing_) txi2c2midi_ui::Footer(nullptr,"R:Adjust/Click");
     else txi2c2midi_ui::Footer("L:Page","R:Field/Click");

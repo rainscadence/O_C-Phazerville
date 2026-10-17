@@ -1,5 +1,10 @@
 #include "compact.h"
 #include <string.h>
+#if defined(ARDUINO_TEENSY41)
+#define PC_FLASH __attribute__((noinline,noclone,section(".flashmem")))
+#else
+#define PC_FLASH
+#endif
 static uint16_t word(const uint8_t *b) {
     return (uint16_t)((uint16_t)b[0] << 8 | b[1]);
 }
@@ -29,6 +34,39 @@ int pc_decode(const uint8_t *b, size_t n, pc_request *out) {
 }
 static void header(const pc_request *r, uint8_t *b, uint8_t marker) {
     raw_header(r->family,r->op,r->tag,b,marker);
+}
+static size_t midi_length(const pc_midi_request *r) {
+    return r && r->tag && r->op == PC_MIDI_CHORD_BITMAP && r->chord <= 8
+        ? 9 : 0;
+}
+PC_FLASH int pc_midi_decode(const uint8_t *b, size_t n,
+                         pc_midi_request *out) {
+    pc_midi_request r={0};
+    if (!b || !out || n != 9 || b[0] != 0x50 || b[1] != 1 ||
+        b[2] != PC_FAMILY_MIDI) return 0;
+    r.op=b[3]; r.tag=word(b+4); r.chord=b[6]; r.bitmap=word(b+7);
+    if (midi_length(&r) != n) return 0;
+    *out=r; return 1;
+}
+int pc_midi_encode(const pc_midi_request *r, uint8_t *b, size_t cap,
+                   size_t *written) {
+    size_t n=midi_length(r);
+    uint8_t scratch[9]={0};
+    if (!n || !b || !written || cap < n) return 0;
+    raw_header(PC_FAMILY_MIDI,r->op,r->tag,scratch,0x50);
+    scratch[6]=r->chord; put_word(scratch+7,r->bitmap);
+    memcpy(b,scratch,n); *written=n; return 1;
+}
+int pc_midi_match(const pc_midi_request *r, const uint8_t *b, size_t n,
+                  uint8_t *status) {
+    uint8_t h[6]; uint16_t value;
+    if (!midi_length(r) || !b || n != 9 || !status) return 0;
+    raw_header(PC_FAMILY_MIDI,r->op,r->tag,h,0x52);
+    if (memcmp(h,b,6)) return 0;
+    value=word(b+7);
+    if (b[6] > PC_UNSUPPORTED || value ||
+        (b[6] != PC_ADMITTED && b[6] < PC_ARGUMENT)) return 0;
+    *status=b[6]; return 1;
 }
 static int qtz_range(int low, int high) {
     return low >= -8 && low <= 8 && high >= -8 && high <= 8 && low <= high;

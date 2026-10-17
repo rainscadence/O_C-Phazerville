@@ -10,6 +10,7 @@
 #include "../txi2c2midi/AudioState.h"
 #include "../txi2c2midi/AudioPitch.h"
 #include "../txi2c2midi/QuantizerSlots.h"
+#include "../txi2c2midi/ChordStore.h"
 #include "../txi2c2midi/TxiQuantizer.h"
 #include "../txi2c2midi/TxoPitch.h"
 #include "../AudioIO.h"
@@ -94,7 +95,8 @@ OC_APP_CLASS(AppTXI2C2MIDI, TWOCCS("TX"), "TXI2C2MIDI", "TXI2C2MIDI") {
  public:
   OC_APP_INTERFACE_DECLARE(
       AppTXI2C2MIDI,
-      84 + txi2c2midi::UserScaleSnapshot::kSerializedBytes);
+      84 + txi2c2midi::UserScaleSnapshot::kSerializedBytes +
+          txi2c2midi::ChordStore::kSerializedBytes);
   PHZ_REMOTE_CODE bool HandleRemoteUi(char selector) override;
   PHZ_REMOTE_CODE phz::remote::UiState RemoteUiState() const override;
   OC::QuantizerCommandResult ApplyQuantizerCommand(
@@ -204,6 +206,7 @@ FLASHMEM const txi2c2midi::MidiPitch& AppTXI2C2MIDI::MidiPitchState() const {
 
 FLASHMEM void AppTXI2C2MIDI::Init() {
   audio_.Reset();
+  txi2c2midi::chord_store.Reset();
   txi2c2midi::quantizer_slots.Reset(OC::Scales::SCALE_SEMI);
   txi2c2midi::user_scale_snapshot.Reset(
       OC::Scales::GetScale(OC::Scales::SCALE_SEMI));
@@ -352,7 +355,7 @@ PHZ_REMOTE_CODE bool AppTXI2C2MIDI::HandleRemoteUi(char selector) {
   return false;
 }
 FLASHMEM size_t AppTXI2C2MIDI::SaveAppData(util::StreamBufferWriter& stream) const {
-  stream.Write<uint16_t>(uint16_t(0x0900) | txo_cv_mask_);
+  stream.Write<uint16_t>(uint16_t(0x0a00) | txo_cv_mask_);
   for (unsigned voice = 0; voice < 2; ++voice) {
     const auto& state = audio_.Voice(voice);
     stream.Write<uint8_t>(state.waveform);
@@ -401,16 +404,25 @@ FLASHMEM size_t AppTXI2C2MIDI::SaveAppData(util::StreamBufferWriter& stream) con
         uint8_t(MidiPitchState().Selection(pair * 2 + 1) & 0x0f) << 4;
     stream.Write<uint8_t>(packed);
   }
+  for (unsigned slot = 0; slot < txi2c2midi::ChordStore::kCount; ++slot) {
+    txi2c2midi::ChordStore::Chord chord;
+    txi2c2midi::chord_store.Read(slot,chord);
+    stream.Write<uint8_t>(chord.count);
+    for (unsigned note = 0; note < txi2c2midi::ChordStore::kMaxNotes; ++note)
+      stream.Write<int8_t>(chord.notes[note]);
+  }
   if (!stream.overflow()) {
     quantizer_dirty_ = false;
     txi_knob_dirty_ = false;
     midi_dirty_ = false;
+    txi2c2midi::chord_store.MarkSaved();
   }
   return stream.written();
 }
 FLASHMEM size_t AppTXI2C2MIDI::RestoreAppData(util::StreamBufferReader& stream) {
   txo_cv_mask_ = 0xf0;
   audio_.Reset();
+  txi2c2midi::chord_store.Reset();
   txi2c2midi::quantizer_slots.Reset(OC::Scales::SCALE_SEMI);
   txi2c2midi::user_scale_snapshot.Reset(
       OC::Scales::GetScale(OC::Scales::SCALE_SEMI));
@@ -438,10 +450,10 @@ FLASHMEM size_t AppTXI2C2MIDI::RestoreAppData(util::StreamBufferReader& stream) 
   }
   const uint16_t saved = stream.Read<uint16_t>();
   const uint8_t version = saved >> 8;
-  if (version >= 1 && version <= 9) txo_cv_mask_ = uint8_t(saved);
+  if (version >= 1 && version <= 10) txo_cv_mask_ = uint8_t(saved);
   if (version >= 1 && version <= 6)
     TxoPitchState().Reset(uint8_t(txi2c2midi::QuantizerSelection::Off));
-  if (version >= 2 && version <= 9 && stream.available() >= 14) {
+  if (version >= 2 && version <= 10 && stream.available() >= 14) {
     uint32_t values[2]{};
     for (unsigned voice = 0; voice < 2; ++voice) {
       const uint8_t waveform = stream.Read<uint8_t>();
@@ -536,8 +548,9 @@ FLASHMEM size_t AppTXI2C2MIDI::RestoreAppData(util::StreamBufferReader& stream) 
                 txi2c2midi::TxoPitch<phz::ii::InterruptLock>::kMaxSelection
                 ? uint8_t(txi2c2midi::QuantizerSelection::Off) : selection);
       }
-    } else if ((version == 8 || version == 9) &&
-               stream.available() >= (version == 9 ? 208 : 200)) {
+    } else if ((version == 8 || version == 9 || version == 10) &&
+               stream.available() >=
+                   (version == 10 ? 280 : (version == 9 ? 208 : 200))) {
       for (unsigned slot = 0;
            slot < txi2c2midi::QuantizerSlots::kCount; ++slot) {
         uint64_t packed = 0;
@@ -585,11 +598,28 @@ FLASHMEM size_t AppTXI2C2MIDI::RestoreAppData(util::StreamBufferReader& stream) 
         txi2c2midi::user_scale_snapshot = decoded_scales;
       else
         quantizer_dirty_ = true;
-      if (version == 9) {
+      if (version >= 9) {
         for (unsigned pair = 0; pair < 8; ++pair) {
           const uint8_t packed = stream.Read<uint8_t>();
           MidiPitchState().RestoreSelection(pair * 2,packed & 0x0f);
           MidiPitchState().RestoreSelection(pair * 2 + 1,(packed >> 4) & 0x0f);
+        }
+      }
+      if (version == 10) {
+        txi2c2midi::ChordStore decoded_chords;
+        bool valid_chords = true;
+        for (unsigned slot = 0; slot < txi2c2midi::ChordStore::kCount;
+             ++slot) {
+          txi2c2midi::ChordStore::Chord chord;
+          chord.count = stream.Read<uint8_t>();
+          for (unsigned note = 0;
+               note < txi2c2midi::ChordStore::kMaxNotes; ++note)
+            chord.notes[note] = stream.Read<int8_t>();
+          valid_chords = decoded_chords.Restore(slot,chord) && valid_chords;
+        }
+        if (valid_chords) {
+          decoded_chords.MarkSaved();
+          txi2c2midi::chord_store = decoded_chords;
         }
       }
     }

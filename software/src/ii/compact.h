@@ -22,6 +22,16 @@ int pc_match(const pc_request *r, const uint8_t *b, size_t n,
 enum { PC_QTZ_SCALE = 1, PC_QTZ_ROOT, PC_QTZ_OCTAVE, PC_QTZ_MASK,
        PC_QTZ_RANGE, PC_QTZ_RANGE_OFF, PC_QTZ_REPLACE,
        PC_QTZ_CAPTURE_CHORD };
+enum { PC_MIDI_CHORD_BITMAP = 1 };
+typedef struct {
+    uint8_t op, chord;
+    uint16_t tag, bitmap;
+} pc_midi_request;
+int pc_midi_decode(const uint8_t *b, size_t n, pc_midi_request *out);
+int pc_midi_encode(const pc_midi_request *r, uint8_t *b, size_t capacity,
+                   size_t *written);
+int pc_midi_match(const pc_midi_request *r, const uint8_t *b, size_t n,
+                  uint8_t *status);
 typedef struct {
     uint8_t op, slot, root, range_enabled, source_chord;
     uint16_t tag, scale, mask;

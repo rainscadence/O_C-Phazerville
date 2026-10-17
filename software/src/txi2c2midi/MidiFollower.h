@@ -3,6 +3,7 @@
 #include "MidiSettings.h"
 #include "MidiPitch.h"
 #include "NativeIngress.h"
+#include "ChordStore.h"
 #include "TxiRaw.h"
 #include "TxoEngine.h"
 #include "../ii/InterruptLock.h"
@@ -91,6 +92,11 @@ class MidiFollower {
           case NativeIngress<phz::ii::InterruptLock>::Kind::Quantizer:
             quantizer.ApplyQuantizerWire(item.quantizer);
             break;
+          case NativeIngress<phz::ii::InterruptLock>::Kind::Chord:
+            pc_midi_request chord;
+            if (pc_midi_decode(item.bytes,item.size,&chord))
+              chord_store.ApplyWire(chord);
+            break;
         }
       }
       if (pitch) control_.Service(sink,*pitch,now);
@@ -146,6 +152,16 @@ class MidiFollower {
       if (bytes[0]==0x50) {
         ClearCompact();
         if (consumed >= 3 && bytes[1] == 1 &&
+            bytes[2] == PC_FAMILY_MIDI) {
+          pc_midi_request request{};
+          if (!pc_midi_decode(bytes,consumed,&request)) return;
+          const uint8_t status = ingress_.CaptureChord(request)
+              ? PC_ADMITTED : PC_FULL;
+          SelectCompactMutation(
+              PC_FAMILY_MIDI,request.op,request.tag,status);
+          return;
+        }
+        if (consumed >= 3 && bytes[1] == 1 &&
             bytes[2] == PC_FAMILY_QUANTIZER) {
           pc_qtz_request request{};
           if (!pc_qtz_decode(bytes,consumed,&request)) return;
@@ -157,9 +173,8 @@ class MidiFollower {
             status = PC_UNSUPPORTED;
           else if (!ingress_.CaptureQuantizer(request))
             status = PC_FULL;
-          compact_quantizer_request_ = request;
-          compact_quantizer_status_ = status;
-          compact_quantizer_selected_ = true;
+          SelectCompactMutation(
+              PC_FAMILY_QUANTIZER,request.op,request.tag,status);
           return;
         }
         compact_selected_=true;
@@ -201,13 +216,14 @@ class MidiFollower {
   {
     phz::ii::InterruptLock lock;
     if (!active_) return;
-    if (compact_quantizer_selected_) {
-      const auto request = compact_quantizer_request_;
-      const uint8_t status = compact_quantizer_status_;
-      compact_quantizer_selected_ = false;
+    if (compact_mutation_selected_) {
+      const uint8_t family = compact_mutation_family_;
+      const uint8_t op = compact_mutation_op_;
+      const uint16_t tag = compact_mutation_tag_;
+      const uint8_t status = compact_mutation_status_;
+      compact_mutation_selected_ = false;
       const uint8_t reply[9] = {
-        0x52,1,PC_FAMILY_QUANTIZER,request.op,
-        uint8_t(request.tag >> 8),uint8_t(request.tag),status,0,0
+        0x52,1,family,op,uint8_t(tag >> 8),uint8_t(tag),status,0,0
       };
       Wire.write(reply,sizeof reply);
       return;
@@ -252,16 +268,28 @@ class MidiFollower {
   // Start/Stop clear this one-shot reply; it never crosses a listener lifetime.
   inline static pc_response compact_{};
   inline static bool compact_selected_=false;
-  inline static pc_qtz_request compact_quantizer_request_{};
+  inline static uint16_t compact_mutation_tag_=0;
   inline static uint16_t quantizer_scale_count_=0;
-  inline static uint8_t compact_quantizer_status_=PC_UNSUPPORTED;
-  inline static bool compact_quantizer_selected_=false;
+  inline static uint8_t compact_mutation_family_=0;
+  inline static uint8_t compact_mutation_op_=0;
+  inline static uint8_t compact_mutation_status_=PC_UNSUPPORTED;
+  inline static bool compact_mutation_selected_=false;
+  static void SelectCompactMutation(uint8_t family, uint8_t op, uint16_t tag,
+                                    uint8_t status) {
+    compact_mutation_family_=family;
+    compact_mutation_op_=op;
+    compact_mutation_tag_=tag;
+    compact_mutation_status_=status;
+    compact_mutation_selected_=true;
+  }
   static void ClearCompact() {
     pc_clear(&compact_);
     compact_selected_=false;
-    compact_quantizer_request_={};
-    compact_quantizer_status_=PC_UNSUPPORTED;
-    compact_quantizer_selected_=false;
+    compact_mutation_tag_=0;
+    compact_mutation_family_=0;
+    compact_mutation_op_=0;
+    compact_mutation_status_=PC_UNSUPPORTED;
+    compact_mutation_selected_=false;
   }
 };
 }

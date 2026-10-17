@@ -14,7 +14,7 @@ class NativeIngress {
  public:
   static constexpr size_t kCapacity = 8;
   static constexpr size_t kNativeFrameSize = 9;
-  enum class Kind : uint8_t { Midi, Txo, Quantizer };
+  enum class Kind : uint8_t { Midi, Txo, Quantizer, Chord };
   struct Item {
     Kind kind = Kind::Midi;
     uint8_t bytes[kNativeFrameSize]{};
@@ -52,6 +52,26 @@ class NativeIngress {
     item = {};
     item.kind = Kind::Quantizer;
     item.quantizer = request;
+    ++count_;
+    return true;
+  }
+
+  bool CaptureChord(const pc_midi_request& request) {
+    Lock lock;
+    if (count_ == kCapacity) return false;
+    auto& item = items_[(head_ + count_) % kCapacity];
+    item = {};
+    item.kind = Kind::Chord;
+    item.size = kNativeFrameSize;
+    item.bytes[0] = 0x50;
+    item.bytes[1] = 1;
+    item.bytes[2] = PC_FAMILY_MIDI;
+    item.bytes[3] = request.op;
+    item.bytes[4] = uint8_t(request.tag >> 8);
+    item.bytes[5] = uint8_t(request.tag);
+    item.bytes[6] = request.chord;
+    item.bytes[7] = uint8_t(request.bitmap >> 8);
+    item.bytes[8] = uint8_t(request.bitmap);
     ++count_;
     return true;
   }

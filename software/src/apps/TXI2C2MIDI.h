@@ -365,7 +365,7 @@ PHZ_REMOTE_CODE bool AppTXI2C2MIDI::HandleRemoteUi(char selector) {
   return false;
 }
 FLASHMEM size_t AppTXI2C2MIDI::SaveAppData(util::StreamBufferWriter& stream) const {
-  stream.Write<uint16_t>(uint16_t(0x0a00) | txo_cv_mask_);
+  stream.Write<uint16_t>(uint16_t(0x0b00) | txo_cv_mask_);
   for (unsigned voice = 0; voice < 2; ++voice) {
     const auto& state = audio_.Voice(voice);
     stream.Write<uint8_t>(state.waveform);
@@ -421,6 +421,14 @@ FLASHMEM size_t AppTXI2C2MIDI::SaveAppData(util::StreamBufferWriter& stream) con
     for (unsigned note = 0; note < txi2c2midi::ChordStore::kMaxNotes; ++note)
       stream.Write<int8_t>(chord.notes[note]);
   }
+  for (unsigned slot = 0; slot < txi2c2midi::ChordStore::kCount; ++slot) {
+    txi2c2midi::ChordStore::Scale scale;
+    txi2c2midi::chord_store.ReadScale(slot,scale);
+    stream.Write<uint8_t>(scale.count);
+    for (unsigned note = 0; note < txi2c2midi::ChordStore::kMaxNotes; ++note)
+      stream.Write<int8_t>(scale.notes[note]);
+    stream.Write<int8_t>(txi2c2midi::chord_store.Transpose(slot));
+  }
   if (!stream.overflow()) {
     quantizer_dirty_ = false;
     txi_knob_dirty_ = false;
@@ -460,10 +468,10 @@ FLASHMEM size_t AppTXI2C2MIDI::RestoreAppData(util::StreamBufferReader& stream) 
   }
   const uint16_t saved = stream.Read<uint16_t>();
   const uint8_t version = saved >> 8;
-  if (version >= 1 && version <= 10) txo_cv_mask_ = uint8_t(saved);
+  if (version >= 1 && version <= 11) txo_cv_mask_ = uint8_t(saved);
   if (version >= 1 && version <= 6)
     TxoPitchState().Reset(uint8_t(txi2c2midi::QuantizerSelection::Off));
-  if (version >= 2 && version <= 10 && stream.available() >= 14) {
+  if (version >= 2 && version <= 11 && stream.available() >= 14) {
     uint32_t values[2]{};
     for (unsigned voice = 0; voice < 2; ++voice) {
       const uint8_t waveform = stream.Read<uint8_t>();
@@ -558,9 +566,11 @@ FLASHMEM size_t AppTXI2C2MIDI::RestoreAppData(util::StreamBufferReader& stream) 
                 txi2c2midi::TxoPitch<phz::ii::InterruptLock>::kMaxSelection
                 ? uint8_t(txi2c2midi::QuantizerSelection::Off) : selection);
       }
-    } else if ((version == 8 || version == 9 || version == 10) &&
+    } else if ((version == 8 || version == 9 || version == 10 ||
+                version == 11) &&
                stream.available() >=
-                   (version == 10 ? 280 : (version == 9 ? 208 : 200))) {
+                   (version == 11 ? 360 :
+                    (version == 10 ? 280 : (version == 9 ? 208 : 200)))) {
       for (unsigned slot = 0;
            slot < txi2c2midi::QuantizerSlots::kCount; ++slot) {
         uint64_t packed = 0;
@@ -615,7 +625,7 @@ FLASHMEM size_t AppTXI2C2MIDI::RestoreAppData(util::StreamBufferReader& stream) 
           MidiPitchState().RestoreSelection(pair * 2 + 1,(packed >> 4) & 0x0f);
         }
       }
-      if (version == 10) {
+      if (version >= 10) {
         txi2c2midi::ChordStore decoded_chords;
         bool valid_chords = true;
         for (unsigned slot = 0; slot < txi2c2midi::ChordStore::kCount;
@@ -626,6 +636,19 @@ FLASHMEM size_t AppTXI2C2MIDI::RestoreAppData(util::StreamBufferReader& stream) 
                note < txi2c2midi::ChordStore::kMaxNotes; ++note)
             chord.notes[note] = stream.Read<int8_t>();
           valid_chords = decoded_chords.Restore(slot,chord) && valid_chords;
+        }
+        if (version == 11) {
+          for (unsigned slot = 0; slot < txi2c2midi::ChordStore::kCount;
+               ++slot) {
+            txi2c2midi::ChordStore::Scale scale;
+            scale.count = stream.Read<uint8_t>();
+            for (unsigned note = 0;
+                 note < txi2c2midi::ChordStore::kMaxNotes; ++note)
+              scale.notes[note] = stream.Read<int8_t>();
+            const int transpose = stream.Read<int8_t>();
+            valid_chords = decoded_chords.RestoreScale(
+                slot,scale,transpose) && valid_chords;
+          }
         }
         if (valid_chords) {
           decoded_chords.MarkSaved();

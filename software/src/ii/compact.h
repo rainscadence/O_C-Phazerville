@@ -22,7 +22,8 @@ int pc_match(const pc_request *r, const uint8_t *b, size_t n,
 enum { PC_QTZ_SCALE = 1, PC_QTZ_ROOT, PC_QTZ_OCTAVE, PC_QTZ_MASK,
        PC_QTZ_RANGE, PC_QTZ_RANGE_OFF, PC_QTZ_REPLACE,
        PC_QTZ_CAPTURE_CHORD };
-enum { PC_MIDI_CHORD_BITMAP = 1 };
+enum { PC_MIDI_CHORD_BITMAP = 1, PC_MIDI_CHORD_SCALE,
+       PC_MIDI_CHORD_TRANSPOSE, PC_MIDI_CHORD_PLAY };
 typedef struct {
     uint8_t op, chord;
     uint16_t tag, bitmap;

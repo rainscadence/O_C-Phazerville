@@ -36,8 +36,22 @@ static void header(const pc_request *r, uint8_t *b, uint8_t marker) {
     raw_header(r->family,r->op,r->tag,b,marker);
 }
 static size_t midi_length(const pc_midi_request *r) {
-    return r && r->tag && r->op == PC_MIDI_CHORD_BITMAP && r->chord <= 8
-        ? 9 : 0;
+    int16_t signed_value;
+    if (!r || !r->tag) return 0;
+    switch (r->op) {
+    case PC_MIDI_CHORD_BITMAP:
+        return r->chord <= 8 ? 9 : 0;
+    case PC_MIDI_CHORD_SCALE:
+        return r->chord <= 8 && r->bitmap <= 8 ? 9 : 0;
+    case PC_MIDI_CHORD_TRANSPOSE:
+        signed_value=(int16_t)r->bitmap;
+        return r->chord <= 8 && signed_value >= -127 &&
+               signed_value <= 127 ? 9 : 0;
+    case PC_MIDI_CHORD_PLAY:
+        return (r->chord & 15) >= 1 && (r->chord & 15) <= 8 &&
+               (r->bitmap >> 8) <= 127 && (r->bitmap & 255) <= 127 ? 9 : 0;
+    default: return 0;
+    }
 }
 PC_FLASH int pc_midi_decode(const uint8_t *b, size_t n,
                          pc_midi_request *out) {

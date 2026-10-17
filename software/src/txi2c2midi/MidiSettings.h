@@ -137,6 +137,21 @@ class MidiControl {
     notes_.Tick(sink,now);
   }
   template<class Sink> void ReleaseNotes(Sink& sink) { notes_.Panic(sink); }
+  template<class Sink, class Pitch>
+  void PlayChord(Sink& sink, Pitch& final_pitch, uint8_t channel,
+                 uint8_t root, uint8_t velocity,
+                 const int16_t* offsets, unsigned count, uint32_t now) {
+    if (channel >= 16 || root > 127 || velocity > 127 || !offsets) return;
+    const int transpose = state_.shift[channel];
+    const uint16_t duration = state_.duration[channel];
+    for (unsigned note = 0; note < count; ++note) {
+      const int source = int(root) + offsets[note] + transpose;
+      uint8_t emitted = 0;
+      if (source >= 0 && source <= 127 &&
+          final_pitch.Apply(channel,uint8_t(source),emitted))
+        notes_.On(sink,channel,emitted,velocity,duration,now);
+    }
+  }
   void Reply(uint8_t (&out)[2]) const {
     Lock lock;
     out[0] = out[1] = 0;

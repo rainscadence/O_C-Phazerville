@@ -121,8 +121,37 @@ class MidiFollower {
             break;
           case NativeIngress<phz::ii::InterruptLock>::Kind::Chord:
             pc_midi_request chord;
-            if (pc_midi_decode(item.bytes,item.size,&chord))
-              chord_store.ApplyWire(chord);
+            if (pc_midi_decode(item.bytes,item.size,&chord)) {
+              if (chord.op == PC_MIDI_CHORD_PLAY) {
+                int16_t notes[ChordStore::kMaxNotes]{};
+                unsigned count = 0;
+                const unsigned slot = (chord.chord & 15) - 1;
+                if (chord_store.Render(slot,notes,count)) {
+                  struct PassThrough {
+                    bool Apply(uint8_t, uint8_t note, uint8_t& output) {
+                      output = note;
+                      return true;
+                    }
+                  } pass;
+                  if (pitch)
+                    control_.PlayChord(
+                        sink,*pitch,chord.chord >> 4,
+                        uint8_t(chord.bitmap >> 8),uint8_t(chord.bitmap),
+                        notes,count,now);
+                  else
+                    control_.PlayChord(
+                        sink,pass,chord.chord >> 4,
+                        uint8_t(chord.bitmap >> 8),uint8_t(chord.bitmap),
+                        notes,count,now);
+                }
+              } else {
+                const bool applied = chord_store.ApplyWire(chord);
+                if (chord.op == PC_MIDI_CHORD_SCALE)
+                  mutation_receipts.Complete(
+                      PC_FAMILY_MIDI,chord.op,chord.tag,
+                      applied ? PC_ADMITTED : PC_UNAVAILABLE);
+              }
+            }
             break;
         }
       }
@@ -181,8 +210,22 @@ class MidiFollower {
             bytes[2] == PC_FAMILY_MIDI) {
           pc_midi_request request{};
           if (!pc_midi_decode(bytes,consumed,&request)) return;
-          const uint8_t status = ingress_.CaptureChord(request)
-              ? PC_ADMITTED : PC_FULL;
+          uint8_t status = PC_ADMITTED;
+          if (request.op == PC_MIDI_CHORD_SCALE) {
+            bool enqueue = false;
+            bool completion = false;
+            status = mutation_receipts.Begin(
+                PC_FAMILY_MIDI,request.op,request.tag,
+                uint16_t(uint16_t(request.chord) << 8 | request.bitmap),
+                enqueue,completion);
+            if (enqueue && !ingress_.CaptureChord(request)) {
+              mutation_receipts.Cancel(
+                  PC_FAMILY_MIDI,request.op,request.tag);
+              status = PC_FULL;
+            }
+            compact_mutation_completion_ = completion;
+          } else if (!ingress_.CaptureChord(request))
+            status = PC_FULL;
           SelectCompactMutation(
               PC_FAMILY_MIDI,request.op,request.tag,status);
           return;

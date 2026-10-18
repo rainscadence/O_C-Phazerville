@@ -1018,14 +1018,14 @@ FLASHMEM void Ui::IiSettings(bool drawmenu) {
     const UI::Event event = event_queue_.PullEvent();
     if (IgnoreEvent(event)) continue;
     MENU_REDRAW = 1;
-    if (event.control == CONTROL_ENCODER_R && event.type == UI::EVENT_ENCODER) {
+    if (event.control == CONTROL_ENCODER_L && event.type == UI::EVENT_ENCODER) {
       if (event.value) {
         ii_settings_field_ += event.value > 0 ? 1 : -1;
         if (ii_settings_field_ < 0) ii_settings_field_ = 0;
         if (ii_settings_field_ > update_field) ii_settings_field_ = update_field;
         ii_settings_message_ = "";
       }
-    } else if (event.control == CONTROL_ENCODER_L && event.type == UI::EVENT_ENCODER) {
+    } else if (event.control == CONTROL_ENCODER_R && event.type == UI::EVENT_ENCODER) {
       if (ii_settings_field_ == 0) {
         if (event.value) address.EditEnabled(event.value > 0);
       } else if (ii_settings_field_ == 1) {

@@ -35,7 +35,7 @@ public:
   static constexpr size_t Size = 16; // Make this compatible with Packable
 
   void AutoLearn() {
-    if (source_type() == TYPE_MIDI) {
+    if (!IiChannel() && source_type() == TYPE_MIDI) {
       frame.MIDIState.mapping[index()].AutoLearn();
       frame.MIDIState.UpdateMidiChannelFilter();
     }
@@ -43,7 +43,14 @@ public:
 
   util::SemitoneQuantizer semitone_quant;
 
-  const bool enabled() const { return source != 0; }
+  uint8_t IiChannel() const {
+#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+    return phz::ii::Binding(this, false);
+#else
+    return 0;
+#endif
+  }
+  const bool enabled() const { return source != 0 || IiChannel(); }
   SourceType source_type() const {
     return (SourceType)(source & (0x7 << 5)); // upper 3 bits
   }
@@ -73,6 +80,10 @@ public:
   }
 
   int RawIn() const {
+#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+    if (const auto channel = IiChannel())
+      return phz::ii::bus.routes.bank.InputValue(channel - 1);
+#endif
     switch (source_type()) {
       case TYPE_ADC:
         return frame.In(index());
@@ -103,14 +114,14 @@ public:
   }
 
   int In(int default_value = 0) const {
-    if (!source) return default_value;
+    if (!enabled()) return default_value;
     return RawIn() * Atten(attenuversion) / 1000;
   }
 
   float InF(float default_value = 0.0f) const {
-    if (!source) return default_value;
+    if (!enabled()) return default_value;
     return 0.001f * Atten(attenuversion) * static_cast<float>(RawIn())
-      / static_cast<float>((source_type() == TYPE_ADC)?HEMISPHERE_MAX_INPUT_CV:HEMISPHERE_MAX_CV);
+      / static_cast<float>((!IiChannel() && source_type() == TYPE_ADC)?HEMISPHERE_MAX_INPUT_CV:HEMISPHERE_MAX_CV);
   }
 
   int SemitoneIn(int default_value = 0) {
@@ -118,7 +129,7 @@ public:
   }
 
   int InRescaled(int max_value) const {
-    return Proportion(In(), (source_type() == TYPE_ADC)?HEMISPHERE_MAX_INPUT_CV:HEMISPHERE_MAX_CV, max_value);
+    return Proportion(In(), (!IiChannel() && source_type() == TYPE_ADC)?HEMISPHERE_MAX_INPUT_CV:HEMISPHERE_MAX_CV, max_value);
   }
 
   bool ChangeSourceType(int dir) {
@@ -135,6 +146,11 @@ public:
     return oldtype != source_type();
   }
   void ChangeSource(int dir) {
+#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+    const bool end = (dir < 0 && !source) ||
+        (dir > 0 && source_type() == TYPE_INTERNAL && index() + 1 == channel_count(TYPE_INTERNAL));
+    if (phz::ii::SelectInput(this, false, dir, end)) return;
+#endif
     int sidx = index() + dir;
     if (sidx < 0) {
       if (ChangeSourceType(-1))
@@ -170,6 +186,9 @@ public:
   }
 
   const char * InputName() const {
+#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+    if (const auto channel = IiChannel()) return phz::ii::Label(channel);
+#endif
     static char in_label[] = "C 1";
 
     if (!source) {
@@ -212,6 +231,7 @@ public:
   }
 
   uint8_t const* Icon() const {
+    if (IiChannel()) return ZAP_ICON;
     switch (source_type()) {
       case TYPE_NONE:
         return PARAM_MAP_ICONS + 0;
@@ -318,6 +338,11 @@ public:
     return oldtype != source_type();
   }
   void ChangeSource(int dir) {
+#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+    const bool end = (dir < 0 && !source) ||
+        (dir > 0 && source_type() == TYPE_INTERNAL && index() + 1 == channel_count(TYPE_INTERNAL));
+    if (phz::ii::SelectInput(this, true, dir, end)) return;
+#endif
     int sidx = index() + dir;
     if (sidx < 0) {
       if (ChangeSourceType(-1))
@@ -368,6 +393,10 @@ public:
   }
 
   bool Gate() const {
+#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+    if (const auto channel = IiChannel())
+      return phz::ii::bus.routes.bank.InputValue(channel - 1) > GATE_THRESHOLD;
+#endif
     switch (source_type()) {
       case TYPE_INTERNAL:
         // Formerly hardcoded clock sources.
@@ -417,6 +446,7 @@ public:
   }
 
   uint8_t const* Icon() const {
+    if (IiChannel()) return ZAP_ICON;
     switch (source_type()) {
       case TYPE_INTERNAL:
         return (clkcount & 1) ? METRO_L_ICON : METRO_R_ICON;
@@ -443,6 +473,9 @@ public:
     }
   }
   char const* InputName() const {
+#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+    if (const auto channel = IiChannel()) return phz::ii::Label(channel);
+#endif
     static char in_label[] = "T 1";
     const char type[] = {' ', '-', 'T', 'C', '#', 'M', 'G', '*'};
     const char* clktype[] = {"CL1", "CL4", "RUN", "RST"};
@@ -518,7 +551,14 @@ public:
     e_rotate = (data >> 27) & 0x1f; // 5 bits
   }
 
-  const bool enabled() const { return source != 0; }
+  uint8_t IiChannel() const {
+#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+    return phz::ii::Binding(this, true);
+#else
+    return 0;
+#endif
+  }
+  const bool enabled() const { return source != 0 || IiChannel(); }
   DigitalSourceType source_type() const {
     return (DigitalSourceType)(source & (0x7 << 5)); // upper 3 bits
   }
@@ -526,7 +566,7 @@ public:
     return source & 0x1f;
   }
   const bool is_clock() const {
-    return (source_type() == TYPE_INTERNAL) && (index() <= 1);
+    return !IiChannel() && (source_type() == TYPE_INTERNAL) && (index() <= 1);
   }
   constexpr int channel_count(DigitalSourceType t) const {
     switch (t) {

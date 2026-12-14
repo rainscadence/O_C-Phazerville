@@ -160,6 +160,10 @@ bool save_config(const char* filename, FS &fs)
       if (sz) { // success!
         dataFile.close();
       } else {
+#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+        dataFile.close();
+        success = false;
+#endif
         HS::PokePopup(HS::ERROR_POPUP, "Write ERROR !!");
       }
     } else {
@@ -202,6 +206,10 @@ bool load_chunk(uint8_t *buf, const char *sig, ConfigMap &store) {
 
     static_assert(sizeof(KEY) + sizeof(VALUE) == 10, "config data size mismatch");
     if (pos >= (sizeof(KEY) + sizeof(VALUE))) {
+#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+      // Duplicate keys must not silently replace an opt-in or preset binding.
+      if (store.count(uint16_t(buf[0]) | uint16_t(buf[1]) << 8)) return false;
+#endif
       store.insert_or_assign(
           (uint16_t)buf[0] |
           (uint16_t)buf[1] << 8,
@@ -243,6 +251,9 @@ bool load_chunk(uint8_t *buf, const char *sig, ConfigMap &store) {
   if (computed_checksum != expected_checksum)
     HS::PokePopup(HS::ERROR_POPUP, "Corrupt File!!");
 
+#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+  if (record_count != expected_record_count || pos != 0) return false;
+#endif
   return (computed_checksum == expected_checksum);
 }
 
@@ -269,6 +280,12 @@ bool load_config(const char* filename, FS &fs)
       buf[pos++] = n;
     }
 
+#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+    if (pos != HEADER_SIZE) {
+      dataFile.close();
+      return false;
+    }
+#endif
     // check for every chunk signature
     const bool has_config = load_chunk(buf, "PZ", cfg_store);
     const bool has_data = load_chunk(buf, "PX", data_store);

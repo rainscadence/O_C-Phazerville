@@ -62,6 +62,7 @@ JoystickController joystick(thisUSB);
 MIDI_CREATE_INSTANCE(HardwareSerial, Serial8, MIDI1);
 #include "AudioIO.h"
 #include "usb_desc.h"
+#include "ii/QuadrantsIO.h"
 #include "Wire.h"
 #ifdef MULTIBOOT
 #include "util/cachedisable.h"
@@ -69,6 +70,9 @@ MIDI_CREATE_INSTANCE(HardwareSerial, Serial8, MIDI1);
 
 FLASHMEM __attribute__((noinline)) 
 void ScanI2C() {
+#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+  if (phz::ii::address) return;
+#endif
   noInterrupts();
 
   Serial.println("...Scanning i2c addresses...");
@@ -348,7 +352,7 @@ FLASHMEM void setup() {
   OC::calibration_load();
   OC::SetFlipMode(OC::calibration_data.flipcontrols());
 
-#if defined(ARDUINO_TEENSY41)
+#if defined(ARDUINO_TEENSY41) && defined(NO_HEMISPHERE)
   Wire.begin();
   Wire.setClock(100000);
 #endif
@@ -453,6 +457,13 @@ FLASHMEM void setup() {
 
   // use default global config file in LFS
   bool firstrun = !PhzConfig::load_config();
+#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+  uint64_t ii_setting = 0, metadata = 0;
+  if (!firstrun && !reset_settings && PhzConfig::getValue(1 << 8, metadata)
+      && (metadata & (1 << 17)))
+    PhzConfig::getValue(phz::ii::Settings::key, ii_setting);
+  phz::ii::Boot(ii_setting);
+#endif
 #ifdef __IMXRT1062__
   if (firstrun) {
     // GLOBALS.CFG missing/corrupt: try the boot-time backup before the

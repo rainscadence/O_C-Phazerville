@@ -130,6 +130,14 @@ static void SaveGlobalSettings() {
   Pack(data, PackLocation{16, 1}, global_settings.encoders_enable_acceleration);
   Pack(data, PackLocation{17, 1}, 1); // v2.0 first-run validation
   PhzConfig::setValue(METADATA_KEY, data);
+#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+  if (I2C_Expansion) {
+    if (phz::ii::settings.enabled)
+      PhzConfig::setValue(phz::ii::Settings::key, phz::ii::settings.Pack());
+    else
+      PhzConfig::deleteKey(phz::ii::Settings::key);
+  }
+#endif
 
   // User Scales
   char filename[] = "000.SCL";

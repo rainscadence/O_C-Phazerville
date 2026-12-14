@@ -11,6 +11,7 @@
 
 #include <vector>
 #include "OC_config.h"
+#include "ii/QuadrantsIO.h"
 #include "OC_io.h"
 #include "HSMIDI.h"
 #include "HSUtils.h"

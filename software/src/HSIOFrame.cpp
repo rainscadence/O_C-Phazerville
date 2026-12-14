@@ -888,8 +888,17 @@ void HS::IOFrame::Send(OC::IOFrame *ioframe) {
        */
 
       outputs[i].push(output_slew[i]);
-      if (i < DAC_CHANNEL_COUNT)
-        ioframe->outputs.set_pitch_value(i, outputs[i].get(output_atten[i]));
+      if (i < DAC_CHANNEL_COUNT) {
+        const int value = outputs[i].get(output_atten[i]);
+        ioframe->outputs.set_pitch_value(i, value);
+#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+        if (phz::ii::bus.open && i < 8) {
+          auto& routes = phz::ii::bus.routes;
+          const unsigned channel = routes.outputs[i];
+          if (channel) routes.bank.Publish(channel - 1, i + 1, value);
+        }
+#endif
+      }
     }
 
 #ifndef NO_HEMISPHERE

@@ -20,6 +20,7 @@
 // SOFTWARE.
 
 #pragma once
+#include "ii/DirectionChangePrompt.h"
 
 #ifdef USB_GAMEPAD
 #include <USBHost_t36.h>
@@ -71,6 +72,7 @@ public:
 
     void Resume() {
         SetBank(bank_num);
+        phz::ii::Resume(true);
 
         if (preset_id < 0) {
           LoadFromPreset(queued_preset < 0 ? 0 : queued_preset);
@@ -93,12 +95,21 @@ public:
       bank_filename[6] = '0' + char(id / 10 % 10);
       bank_filename[7] = '0' + char(id % 10);
 
+      const bool on_sd = SDcard_Ready && SD.exists(bank_filename);
+      const bool present = on_sd || PhzConfig::myfs.exists(bank_filename);
       bool success = false;
-      if (SDcard_Ready) // load from SD card
+      if (on_sd) // load from SD card
         success = PhzConfig::load_config(bank_filename, SD);
 
-      if (!success) // fallback load from LFS
-        PhzConfig::load_config(bank_filename);
+      if (!on_sd) // fallback load from LFS
+        success = PhzConfig::load_config(bank_filename);
+
+      ii_bank_error = !success && present;
+      if (!success) PhzConfig::clear_config();
+      if (ii_bank_error) PokePopup(HS::ERROR_POPUP, "Bank read error");
+      ii_pending = -1;
+      phz::ii::Invalidate();
+      phz::ii::ScanBank();
 
       LoadGlobals();
 
@@ -187,6 +198,7 @@ public:
         for (int i = 0; i < 100; ++i) {
           PhzConfig::deleteKey(preset_key | i);
         }
+        phz::ii::Deleted(id);
         // TODO:
         //audio_app.deletePresetData(id);
     }
@@ -216,6 +228,7 @@ public:
           data = PackPackables(HS::cvmap[i*4], HS::cvmap[i*4+1], HS::cvmap[i*4+2], HS::cvmap[i*4+3]);
           PhzConfig::setValue(preset_key | (CVMAP_KEY + i), data);
         }
+        phz::ii::Save(id);
         PhzConfig::deleteKey(preset_key | OLD_TRIGMAP_KEY);
         PhzConfig::deleteKey(preset_key | (OLD_TRIGMAP_KEY + 1));
 
@@ -531,13 +544,13 @@ public:
 
     // does not modify the preset, only the current state
     void SetApplet(HEM_SIDE hemisphere, int index) {
-        /*noInterrupts();*/
         HemisphereApplet* next_ = HS::get_applet(index, hemisphere);
         HemisphereApplet* old_ = active_applet[hemisphere];
         if (next_ == old_) {
             next_applet_index[hemisphere] = active_applet_index[hemisphere] = index;
             return;
         }
+        if (!ii_loading) phz::ii::Invalidate();
         next_->BaseStart(hemisphere);
         // make sure we've called Start before changing the shared pointer
         active_applet[hemisphere] = next_;
@@ -634,6 +647,9 @@ public:
     }
 
     void mainloop() {
+        const int pending = __atomic_exchange_n(&ii_pending, -1, __ATOMIC_RELAXED);
+        if (pending >= 0) LoadFromPreset(pending);
+        if (phz::ii::address) phz::ii::Service();
         timeout = 0;
         // top-level MIDI-to-CV handling - alters frame outputs
         ProcessMIDI(usbMIDI);
@@ -762,99 +778,7 @@ public:
       }
     }
 
-    void View() const {
-        bool draw_applets = true;
-
-        if (preset_cursor) {
-          DrawPresetSelector();
-          draw_applets = false;
-        }
-        else if (config_page > HIDE_CONFIG) {
-          switch(config_page) {
-          default:
-          case LOADSAVE_POPUP:
-            PokePopup(MENU_POPUP);
-            // but still draw the applets
-            break;
-
-          case CONFIG_SETTINGS:
-            DrawConfigMenu();
-            draw_applets = false;
-            break;
-
-          case INPUT_SETTINGS:
-            DrawInputMappings();
-            draw_applets = false;
-            break;
-
-          case QUANTIZER_SETTINGS:
-            DrawQuantizerConfig();
-            draw_applets = false;
-            break;
-
-          case MIDI_MAPS_PAGE:
-            DrawMidiMaps(config_cursor - MIDIMAP1);
-            draw_applets = false;
-            break;
-
-          case MIDI_ROUTING_PAGE:
-            DrawMidiRouting(config_cursor - MIDI_THRU_SERIAL);
-            draw_applets = false;
-            break;
-
-          case SHOWHIDE_APPLETS:
-            DrawAppletList();
-            draw_applets = false;
-            break;
-          }
-        }
-        if (HS::q_edit)
-          PokePopup(QUANTIZER_POPUP);
-        else if (HS::midi_edit)
-          PokePopup(MIDI_POPUP);
-
-        if (draw_applets) {
-          if (view_state == AUDIO_SETUP) {
-            audio_app.View();
-
-            draw_applets = false;
-          }
-        }
-
-        if (draw_applets) {
-          if (view_state == APPLET_FULLSCREEN) {
-            DrawFullScreen();
-          } else if (view_state == OVERVIEW) {
-            DrawOverview();
-          } else {
-            // only two applets visible at a time
-            for (int h = 0; h < 2; h++)
-            {
-                HEM_SIDE slot = HEM_SIDE(h + view_slot[h]*2);
-                active_applet[slot]->BaseView();
-
-                // Applets 3 and 4 get inverted titles
-                if (slot > 1) gfxInvert(0 + h*64, 0, 63, 10);
-            }
-
-            // vertical separator
-            graphics.drawLine(63, 0, 63, 63, 2);
-          }
-        }
-
-        // Clock setup is an overlay
-        if (clock_overlay) {
-          ClockSetup_instance.View();
-        } else {
-          ClockSetup_instance.DrawIndicator(view_state == OVERVIEW);
-        }
-
-        // Overlay popup Load/Save menu last
-        if (HS::popup_type == HS::MENU_POPUP &&
-            HS::get_tick() - HS::popup_tick < HS::popup_duration) {
-          HS::DrawMenuPopup(config_cursor);
-        }
-    }
+    void View() const;
 
     // always act-on-press for encoder
     void DelegateEncoderPush(const UI::Event &event) {
@@ -970,6 +894,7 @@ public:
 
         // cancel preset select or config screens
         if (config_page || preset_cursor) {
+          ii_prompt.Cancel();
           preset_cursor = 0;
           config_page = HIDE_CONFIG;
           HS::popup_tick = 0;
@@ -1068,11 +993,16 @@ public:
       else if (config_cursor < TRIGMAP1) config_page = CONFIG_SETTINGS;
       else if (config_cursor < QUANT1) config_page = INPUT_SETTINGS;
       else if (config_cursor < MIDIMAP1) config_page = QUANTIZER_SETTINGS;
-      else if (config_cursor < MIDI_THRU_SERIAL) config_page = MIDI_MAPS_PAGE;
+      else if (config_cursor < II_ENABLE) config_page = MIDI_MAPS_PAGE;
+      else if (config_cursor < MIDI_THRU_SERIAL) config_page = II_MAPS_PAGE;
       else if (config_cursor < SHOWHIDELIST) config_page = MIDI_ROUTING_PAGE;
       else config_page = LAST_PAGE;
     }
     void ToggleConfigMenu() {
+      if (config_page == II_MAPS_PAGE) {
+        ii_prompt.Cancel();
+        isEditing = false;
+      }
       if (config_page) {
         config_page = HIDE_CONFIG;
       } else {
@@ -1132,6 +1062,9 @@ private:
     char bank_filename[16] = "BANK_000.DAT";
     uint8_t bank_num = 0;
     int queued_preset = -1;
+    volatile int ii_pending = -1;
+    bool ii_loading = false;
+    bool ii_bank_error = false;
     int preset_cursor = 0;
     HemisphereApplet *active_applet[4]; // Pointers to actual applets
     int active_applet_index[4]; // Indexes to applets
@@ -1177,6 +1110,7 @@ private:
       INPUT_SETTINGS,
       QUANTIZER_SETTINGS,
       MIDI_MAPS_PAGE,
+      II_MAPS_PAGE,
       MIDI_ROUTING_PAGE,
       SHOWHIDE_APPLETS,
 
@@ -1219,6 +1153,8 @@ private:
         MIDIMAP21, MIDIMAP22, MIDIMAP23, MIDIMAP24,
         MIDIMAP25, MIDIMAP26, MIDIMAP27, MIDIMAP28,
         MIDIMAP29, MIDIMAP30, MIDIMAP31, MIDIMAP32,
+
+        II_ENABLE, II_ADDRESS, II_SLOT, II_DIRECTION, II_DETAIL,
 
         // MIDI Routing
         MIDI_THRU_SERIAL,  MIDI_THRU_USBDEV,  MIDI_THRU_USBHOST1,  MIDI_THRU_USBHOST2,
@@ -1297,13 +1233,24 @@ private:
       ++cycle %= 6;
     }
 
+    int ii_slot = 0;
+    int ii_edit_value = 0;
+    phz::ii::DirectionChangePrompt ii_prompt;
+    void DrawIiMaps() const;
+    void IiPress(int h);
+    void IiTurn(int dir);
+
     void ConfigEncoderAction(int h, int dir) {
+        if (config_page == II_MAPS_PAGE && isEditing && !preset_cursor) {
+          IiTurn(dir);
+          return;
+        }
         if (!isEditing && !preset_cursor) {
           if (h == 0) { // change pages
             config_page += dir;
             config_page = constrain(config_page, LOADSAVE_POPUP, LAST_PAGE);
 
-            const int cursorpos[] = { 0, LOAD_PRESET, TRIG_LENGTH, TRIGMAP1, QUANT1, MIDIMAP1, MIDI_THRU_SERIAL, SHOWHIDELIST };
+            const int cursorpos[] = { 0, LOAD_PRESET, TRIG_LENGTH, TRIGMAP1, QUANT1, MIDIMAP1, II_ENABLE, MIDI_THRU_SERIAL, SHOWHIDELIST };
             config_cursor = cursorpos[config_page];
           } else if (config_page == SHOWHIDE_APPLETS) {
             showhide_cursor.Scroll(dir);
@@ -1422,6 +1369,10 @@ private:
             return;
         }
 
+        if (config_page == II_MAPS_PAGE) {
+          IiPress(h);
+          return;
+        }
         if (config_page == MIDI_ROUTING_PAGE) {
           ToggleMidiRouting(config_cursor - MIDI_THRU_SERIAL);
           return;
@@ -1431,6 +1382,7 @@ private:
           case RANDOMIZE_PRESET:
             // reset input mappings to defaults
             HS::Init();
+            phz::ii::Replace(phz::ii::Routes{});
             Randomizer(true);
             jump_trig_.Clear();
             config_page = HIDE_CONFIG;
@@ -1698,6 +1650,231 @@ private:
     }
 };
 
+// Keep foreground rendering out of the tightly packed ITCM banks.
+FLASHMEM __attribute__((noinline)) void AppQuadrants::View() const {
+    bool draw_applets = true;
+
+    if (preset_cursor) {
+      DrawPresetSelector();
+      draw_applets = false;
+    }
+    else if (config_page > HIDE_CONFIG) {
+      switch(config_page) {
+      default:
+      case LOADSAVE_POPUP:
+        PokePopup(MENU_POPUP);
+        // but still draw the applets
+        break;
+
+      case CONFIG_SETTINGS:
+        DrawConfigMenu();
+        draw_applets = false;
+        break;
+
+      case INPUT_SETTINGS:
+        DrawInputMappings();
+        draw_applets = false;
+        break;
+
+      case QUANTIZER_SETTINGS:
+        DrawQuantizerConfig();
+        draw_applets = false;
+        break;
+
+      case MIDI_MAPS_PAGE:
+        DrawMidiMaps(config_cursor - MIDIMAP1);
+        draw_applets = false;
+        break;
+
+      case II_MAPS_PAGE:
+        DrawIiMaps();
+        draw_applets = false;
+        break;
+
+      case MIDI_ROUTING_PAGE:
+        DrawMidiRouting(config_cursor - MIDI_THRU_SERIAL);
+        draw_applets = false;
+        break;
+
+      case SHOWHIDE_APPLETS:
+        DrawAppletList();
+        draw_applets = false;
+        break;
+      }
+    }
+    if (HS::q_edit)
+      PokePopup(QUANTIZER_POPUP);
+    else if (HS::midi_edit)
+      PokePopup(MIDI_POPUP);
+
+    if (draw_applets) {
+      if (view_state == AUDIO_SETUP) {
+        audio_app.View();
+
+        draw_applets = false;
+      }
+    }
+
+    if (draw_applets) {
+      if (view_state == APPLET_FULLSCREEN) {
+        DrawFullScreen();
+      } else if (view_state == OVERVIEW) {
+        DrawOverview();
+      } else {
+        // only two applets visible at a time
+        for (int h = 0; h < 2; h++)
+        {
+            HEM_SIDE slot = HEM_SIDE(h + view_slot[h]*2);
+            active_applet[slot]->BaseView();
+
+            // Applets 3 and 4 get inverted titles
+            if (slot > 1) gfxInvert(0 + h*64, 0, 63, 10);
+        }
+
+        // vertical separator
+        graphics.drawLine(63, 0, 63, 63, 2);
+      }
+    }
+
+    // Clock setup is an overlay
+    if (clock_overlay) {
+      ClockSetup_instance.View();
+    } else {
+      ClockSetup_instance.DrawIndicator(view_state == OVERVIEW);
+    }
+
+    // Overlay popup Load/Save menu last
+    if (HS::popup_type == HS::MENU_POPUP &&
+        HS::get_tick() - HS::popup_tick < HS::popup_duration) {
+      HS::DrawMenuPopup(config_cursor);
+    }
+}
+
+FLASHMEM void AppQuadrants::IiTurn(int dir) {
+  using namespace phz::ii;
+  if (!dir || ii_prompt.Pending()) return;
+  const int step = dir > 0 ? 1 : -1;
+  const auto s = bus.routes.bank.Get(ii_slot);
+  switch (config_cursor) {
+    case II_ENABLE: ii_edit_value = step > 0; break;
+    case II_ADDRESS: ii_edit_value = constrain(ii_edit_value + step, 8, 119); break;
+    case II_SLOT: ii_edit_value = constrain(ii_edit_value + step, 0, 31); break;
+    case II_DIRECTION: ii_edit_value = constrain(ii_edit_value + step, 0, 2); break;
+    case II_DETAIL:
+      if (s.direction == Direction::Input)
+        ii_edit_value = constrain(ii_edit_value + step, 1, 3);
+      else if (s.direction == Direction::Output) {
+        for (int i = ii_edit_value + step; i >= 0 && i <= 8; i += step) {
+          if (!i || !bus.routes.outputs[i-1] || i == s.producer) {
+            ii_edit_value = i;
+            break;
+          }
+        }
+      }
+      break;
+  }
+}
+
+FLASHMEM void AppQuadrants::IiPress(int h) {
+  using namespace phz::ii;
+  if (!I2C_Expansion || h == 0) {
+    ii_prompt.Cancel();
+    isEditing = false;
+    return;
+  }
+  const auto s = bus.routes.bank.Get(ii_slot);
+  if (!isEditing) {
+    ii_prompt.Cancel();
+    switch (config_cursor) {
+      case II_ENABLE: ii_edit_value = phz::ii::settings.enabled; break;
+      case II_ADDRESS: ii_edit_value = phz::ii::settings.address; break;
+      case II_SLOT: ii_edit_value = ii_slot; break;
+      case II_DIRECTION: ii_edit_value = int(s.direction); break;
+      case II_DETAIL:
+        if (s.direction == Direction::Off) return;
+        ii_edit_value = s.direction == Direction::Input ? int(s.range) : s.producer;
+        break;
+      default: return;
+    }
+    isEditing = true;
+    return;
+  }
+  switch (config_cursor) {
+    case II_ENABLE: phz::ii::settings.enabled = ii_edit_value; break;
+    case II_ADDRESS: phz::ii::settings.address = ii_edit_value; break;
+    case II_SLOT: ii_slot = ii_edit_value; break;
+    case II_DIRECTION: {
+      const auto target = Direction(ii_edit_value);
+      const uint16_t mask = bus.routes.Users(ii_slot + 1);
+      const unsigned users = __builtin_popcount(mask);
+      const bool confirm = ii_prompt.Slot() == ii_slot && ii_prompt.Target() == unsigned(target)
+          && ii_prompt.Matches(users, s.producer, mask);
+      if (!ChangeDirection(ii_slot, target, confirm)) {
+        ii_prompt.Begin(ii_slot, unsigned(target), users, s.producer, mask);
+        return;
+      }
+      break;
+    }
+    case II_DETAIL:
+      if (s.direction == Direction::Input && ii_edit_value != int(s.range))
+        ChangeRange(ii_slot, Range(ii_edit_value));
+      if (s.direction == Direction::Output && ii_edit_value != s.producer)
+        SetProducer(ii_slot, ii_edit_value);
+      break;
+  }
+  ii_prompt.Cancel();
+  isEditing = false;
+}
+
+FLASHMEM void AppQuadrants::DrawIiMaps() const {
+  using namespace phz::ii;
+  gfxHeader("<    I2C Maps       >");
+  if (!I2C_Expansion) {
+    gfxPrint(4, 27, "No I2C expansion");
+    return;
+  }
+  const auto edit = [this](int field, int value) {
+    return isEditing && config_cursor == field ? ii_edit_value : value;
+  };
+  const int slot = edit(II_SLOT, ii_slot);
+  const auto s = bus.routes.bank.Get(slot);
+  const auto direction = Direction(edit(II_DIRECTION, int(s.direction)));
+  const char* names[] = {"Off", "Input", "Output"};
+  const char* ranges[] = {"-", "0..5V", "+/-5V", "0..10V"};
+  gfxPrint(3, 13, "Follower");
+  gfxPrint(75, 13, edit(II_ENABLE, phz::ii::settings.enabled) ? "On" : "Off");
+  gfxPrint(3, 23, "Address");
+  gfxPos(75, 23);
+  graphics.printf("0x%02X", edit(II_ADDRESS, phz::ii::settings.address));
+  gfxPrint(3, 33, "Mapping");
+  gfxPrint(75, 33, Label(slot + 1));
+  gfxPrint(3, 43, "Direction");
+  gfxPrint(75, 43, names[int(direction)]);
+  if (direction == Direction::Input) {
+    gfxPrint(3, 53, "Range");
+    gfxPrint(75, 53, ranges[edit(II_DETAIL, int(s.range))]);
+  } else if (direction == Direction::Output) {
+    gfxPrint(3, 53, "Source");
+    const int producer = edit(II_DETAIL, s.producer);
+    gfxPrint(75, 53, producer ? OC::Strings::capital_letters[producer-1] : "None");
+  } else gfxPrint(3, 53, "-");
+  const int y = 12 + (config_cursor - II_ENABLE) * 10;
+  if (isEditing) gfxInvert(73, y, 52, 10);
+  else gfxCursor(2, y + 9, 64);
+  if (ii_prompt.Pending()) {
+    graphics.clearRect(0, 32, 128, 32);
+    gfxPrint(3, 35, "Clear bindings?");
+    gfxPrint(3, 48, "L cancel   R clear");
+  } else if ((phz::ii::settings.enabled ? phz::ii::settings.address : 0) != address) {
+    graphics.clearRect(0, 0, 128, 11);
+    gfxPrint(3, 1, "Save + reboot");
+  } else if (bus.dropped) {
+    graphics.clearRect(0, 0, 128, 11);
+    gfxPos(3, 1);
+    graphics.printf("I2C dropped %lu", (unsigned long)bus.dropped);
+  }
+}
+
 void QuadrantSysExHandler() {
   // TODO
 }
@@ -1756,6 +1933,12 @@ FLASHMEM void AppQuadrants::HandleAppEvent(OC::AppEvent event) {
 
     case OC::APP_EVENT_SCREENSAVER_ON:
     case OC::APP_EVENT_SUSPEND:
+        if (event == OC::APP_EVENT_SUSPEND) {
+          phz::ii::Resume(false);
+          ii_pending = -1;
+          ii_prompt.Cancel();
+          if (config_page == II_MAPS_PAGE) isEditing = false;
+        }
         Suspend();
         break;
 
@@ -1763,7 +1946,7 @@ FLASHMEM void AppQuadrants::HandleAppEvent(OC::AppEvent event) {
     }
 }
 
-void AppQuadrants::Loop() {
+FLASHMEM void AppQuadrants::Loop() {
     mainloop();
     audio_app.mainloop();
 }
@@ -1998,10 +2181,45 @@ void AppQuadrants::HandleEncoderEvent(const UI::Event &event) {
 FLASHMEM
 void AppQuadrants::StoreToPreset(int id) {
   if (id < 0 || id >= QUAD_PRESET_COUNT) return;
+  if (ii_bank_error || (phz::ii::IsTagged(id) && !phz::ii::Prepare(id))) {
+    HS::PokePopup(HS::ERROR_POPUP, "Bad I2C preset");
+    return;
+  }
   store_to_preset(id);
 }
 FLASHMEM
 void AppQuadrants::LoadFromPreset(int id) {
   if (id < 0 || id >= QUAD_PRESET_COUNT) return;
+  if (ii_bank_error) return;
+  if (!ii_loading && !phz::ii::NeedsService(id)) {
+    load_from_preset(id);
+    return;
+  }
+  // BeatSync and jump triggers may arrive inside the CV interrupt.
+  // Do not decode extension records or swap live mappings there.
+  uint32_t ipsr;
+  asm volatile("mrs %0, ipsr" : "=r"(ipsr));
+  if (ipsr) {
+    queued_preset = -1;
+    ii_pending = id;
+    return;
+  }
+  queued_preset = -1;
+  uint64_t meta, clock;
+  if (!phz::ii::Prepare(id)) {
+    HS::PokePopup(HS::ERROR_POPUP, "Bad I2C preset");
+    return;
+  }
+  if (!PhzConfig::getValue((id << 11) | APPLET_METADATA_KEY, meta) || !meta ||
+      !PhzConfig::getValue((id << 11) | CLOCK_DATA_KEY, clock)) return;
+  if (config_page == II_MAPS_PAGE) {
+    ii_prompt.Cancel();
+    isEditing = false;
+  }
+  ii_loading = true;
+  phz::ii::Resume(false);
   load_from_preset(id);
+  phz::ii::Commit();
+  phz::ii::Resume(true);
+  ii_loading = false;
 }

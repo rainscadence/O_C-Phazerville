@@ -469,8 +469,15 @@ FLASHMEM void setup() {
     // GLOBALS.CFG missing/corrupt: try the boot-time backup before the
     // ConfirmReset flow gets a chance to threaten a factory wipe.
     if (PhzConfig::load_config(PhzConfig::BACKUP_FILENAME)) {
-      Serial.println("CONFIG: GLOBALS.CFG bad; restored from GLOBALS.BAK");
-      PhzConfig::save_config();  // re-materialize the primary from memory
+#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+      // Never turn an obsolete backup opt-in into a valid primary on the
+      // next restart. Leave any stranded .OLD for explicit recovery.
+      uint64_t prior = 0;
+      if (PhzConfig::getValue(phz::ii::Settings::key, prior) && phz::ii::Settings::Load(prior).enabled)
+        PhzConfig::deleteKey(phz::ii::Settings::key);
+#endif
+      if (!PhzConfig::save_config())
+        Serial.println("CONFIG: using GLOBALS.BAK in RAM only");
       firstrun = false;
     }
   } else {

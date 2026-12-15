@@ -21,6 +21,9 @@ namespace PhzConfig {
   void listFiles(FS &fs = myfs);
   bool load_config(const char* filename = CONFIG_FILENAME, FS &fs = myfs);
   bool save_config(const char* filename = CONFIG_FILENAME, FS &fs = myfs);
+#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+  bool pending_recovery(const char* filename, FS &fs = myfs);
+#endif
   void clear_config();
 
   void setValue(KEY key, VALUE value);

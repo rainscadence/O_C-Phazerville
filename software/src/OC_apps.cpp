@@ -115,12 +115,19 @@ enum GlobalSettingsDataKeys : uint16_t {
 #endif
 
 FLASHMEM
-static void SaveGlobalSettings() {
+static bool SaveGlobalSettings() {
   APPS_SERIAL_PRINTLN("Save global settings");
 
 #ifdef __IMXRT1062__
-  //PhzConfig::clear_config();
-  PhzConfig::load_config(); // use default config file
+#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+  const bool present = PhzConfig::myfs.exists(PhzConfig::CONFIG_FILENAME);
+  if (!PhzConfig::load_config() && present) {
+    HS::PokePopup(HS::ERROR_POPUP, "Globals unreadable");
+    return false;
+  }
+#else
+  PhzConfig::load_config();
+#endif
 
   // Metadata
   uint64_t data = 0;
@@ -140,7 +147,6 @@ static void SaveGlobalSettings() {
 #endif
 
   // User Scales
-  char filename[] = "000.SCL";
   for (size_t i = 0; i < Scales::SCALE_USER_COUNT; ++i) {
     PhzConfig::setValue(USER_SCALES_KEY | (i << 4) | SCALE_METADATA, uint64_t(user_scales[i].span) << 16 | user_scales[i].num_notes);
     data = 0;
@@ -152,16 +158,6 @@ static void SaveGlobalSettings() {
         PhzConfig::setValue(USER_SCALES_KEY | (i << 4) | (SCALE_NOTEDATA + (nn >> 2)), data);
         data = 0;
       }
-    }
-
-    if (SDcard_Ready) {
-      filename[2] = char('0' + i);
-      SD.remove(filename);
-      File file = SD.open(filename, FILE_WRITE_BEGIN);
-      if (file) {
-        Scales::SaveToScala(user_scales[i], file);
-      }
-      file.close();
     }
   }
 
@@ -226,7 +222,23 @@ static void SaveGlobalSettings() {
   }
   */
 
-  PhzConfig::save_config(); // save to default config file
+#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+  if (!PhzConfig::save_config()) return false;
+#else
+  PhzConfig::save_config();
+#endif
+
+  // Leave SD scales alone if writing the global configuration failed.
+  if (SDcard_Ready) {
+    char filename[] = "000.SCL";
+    for (size_t i = 0; i < Scales::SCALE_USER_COUNT; ++i) {
+      filename[2] = char('0' + i);
+      SD.remove(filename);
+      File file = SD.open(filename, FILE_WRITE_BEGIN);
+      if (file) Scales::SaveToScala(user_scales[i], file);
+      file.close();
+    }
+  }
 #else // --- Teensy 3.2
   memcpy(global_settings.user_scales, OC::user_scales, sizeof(OC::user_scales));
   memcpy(global_settings.user_patterns, OC::user_patterns, sizeof(OC::user_patterns));
@@ -258,6 +270,7 @@ static void SaveGlobalSettings() {
   global_settings_storage.Save(global_settings);
   APPS_SERIAL_PRINTLN("Saved global settings: page_index %d", global_settings_storage.page_index());
 #endif
+  return true;
 }
 
 /* old eeprom space checking logic
@@ -273,8 +286,8 @@ static constexpr size_t totalsize = total_storage_size();
 static_assert(totalsize < OC::AppData::kAppDataSize, "EEPROM Allocation Exceeded");
 */
 
-FLASHMEM void SaveAppData() {
-  SaveGlobalSettings(); // yeah, why not
+FLASHMEM static bool TrySaveAppData() {
+  if (!SaveGlobalSettings()) return false;
   APPS_SERIAL_PRINTLN("Save app data... (%u bytes available)", OC::AppData::kAppDataSize);
 
   app_data.used = 0;
@@ -314,6 +327,11 @@ FLASHMEM void SaveAppData() {
   APPS_SERIAL_PRINTLN("App settings used: %u/%u", app_data.used, EEPROM_APPDATA_BINARY_SIZE);
   app_data_storage.Save(app_data);
   APPS_SERIAL_PRINTLN("Saved app settings in page_index %d", app_data_storage.page_index());
+  return true;
+}
+
+FLASHMEM void SaveAppData() {
+  TrySaveAppData();
 }
 
 FLASHMEM
@@ -751,11 +769,21 @@ bool Ui::AppSettings(bool drawmenu) {
     FreqMeasure.end();
     OC::DigitalInputs::reInit();
     if (save) {
-      SaveAppData();
-      // draw message:
-      int cnt = 0;
-      while(idle_time() < SETTINGS_SAVE_TIMEOUT_MS)
-        draw_save_message((cnt++) >> 4);
+      if (TrySaveAppData()) {
+        int cnt = 0;
+        while (idle_time() < SETTINGS_SAVE_TIMEOUT_MS)
+          draw_save_message((cnt++) >> 4);
+      } else {
+        event_queue_.Poke();
+        while (idle_time() < SETTINGS_SAVE_TIMEOUT_MS) {
+          GRAPHICS_BEGIN_FRAME(true);
+          graphics.setPrintPos(16, 20);
+          graphics.print("Save failed!");
+          graphics.setPrintPos(4, 36);
+          graphics.print("Check storage");
+          GRAPHICS_END_FRAME();
+        }
+      }
       save = false;
     }
     change_app = false;

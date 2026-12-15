@@ -95,15 +95,14 @@ public:
       bank_filename[6] = '0' + char(id / 10 % 10);
       bank_filename[7] = '0' + char(id % 10);
 
-      const bool on_sd = SDcard_Ready && SD.exists(bank_filename);
-      const bool present = on_sd || PhzConfig::myfs.exists(bank_filename);
-      bool success = false;
-      if (on_sd) // load from SD card
-        success = PhzConfig::load_config(bank_filename, SD);
-
-      if (!on_sd) // fallback load from LFS
-        success = PhzConfig::load_config(bank_filename);
-
+      // A stranded previous bank must not look like an empty bank or
+      // silently fall back to a different copy on internal flash.
+      const bool on_sd = SDcard_Ready && (SD.exists(bank_filename) ||
+                                         PhzConfig::pending_recovery(bank_filename, SD));
+      const bool present = on_sd || PhzConfig::myfs.exists(bank_filename) ||
+                           PhzConfig::pending_recovery(bank_filename);
+      const bool success = on_sd ? PhzConfig::load_config(bank_filename, SD)
+                                 : PhzConfig::load_config(bank_filename);
       ii_bank_error = !success && present;
       if (!success) PhzConfig::clear_config();
       if (ii_bank_error) PokePopup(HS::ERROR_POPUP, "Bank read error");

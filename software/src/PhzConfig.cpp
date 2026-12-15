@@ -99,48 +99,106 @@ void deleteData(KEY key) {
   data_store.erase(key);
 }
 
-size_t save_chunk(const size_t offset, const char* sig, ConfigMap &store) {
-  size_t record_count = 0;
-  size_t bytes_written = 0;
-
-  // 12-byte header:
-  char header_buf[HEADER_SIZE] = {
-    sig[0], sig[1], // signature
-    0, 0, // record count
-    0, 0, 0, 0, 0, 0, 0, 0, // checksum
-  };
-
-  dataFile.seek(offset);
-  dataFile.write(header_buf, HEADER_SIZE);
-
+// Preserve stock PZ/PX layout. A failed seek or short write anywhere,
+// including the final count and checksum, invalidates the entire stage.
+static size_t save_chunk(size_t offset, const char *sig, const ConfigMap &store) {
+  if (store.size() > UINT16_MAX) return 0;
+  const uint16_t count = store.size();
   uint64_t checksum = 0;
-  for (auto &i : store)
-  {
+  const uint8_t header[HEADER_SIZE] = {uint8_t(sig[0]), uint8_t(sig[1])};
+  if (!dataFile.seek(offset) || dataFile.write(header, sizeof(header)) != sizeof(header))
+    return 0;
+
+  for (const auto &i : store) {
     checksum ^= i.second;
-    int result = dataFile.write((const uint8_t*)&i.first, sizeof(i.first)) +
-                dataFile.write((const uint8_t*)&i.second, sizeof(i.second));
-    if (result != (sizeof(i.first) + sizeof(i.second))) {
-      // something went wrong
-      SERIAL_PRINTLN("!! ERROR while writing file !!\n   Result = %d\n", result);
+    if (dataFile.write(&i.first, sizeof(KEY)) != sizeof(KEY) ||
+        dataFile.write(&i.second, sizeof(VALUE)) != sizeof(VALUE))
       return 0;
-    }
-    bytes_written += result;
-
-    record_count += 1;
   }
-
-  if (dataFile.seek(offset + 2)) {
-    dataFile.write((const uint8_t*)&record_count, 2);
-    dataFile.write((const uint8_t*)&checksum, 8);
-  }
-
-  SERIAL_PRINTLN("Records written = %u\n", record_count);
-  SERIAL_PRINTLN("Bytes written = %u\n", bytes_written);
-  SERIAL_PRINTLN("Checksum: %lx%lx\n",
-      (uint32_t)checksum, (uint32_t)(checksum >> 32));
-
-  return offset + HEADER_SIZE + bytes_written;
+  if (!dataFile.seek(offset + 2) ||
+      dataFile.write(&count, sizeof(count)) != sizeof(count) ||
+      dataFile.write(&checksum, sizeof(checksum)) != sizeof(checksum))
+    return 0;
+  return offset + HEADER_SIZE + count * (sizeof(KEY) + sizeof(VALUE));
 }
+
+#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+static constexpr char stage[] = "PZWRITE.TMP";
+using RecoveryName = char[32];
+
+static bool recovery_name(const char *filename, RecoveryName &name) {
+  const int n = snprintf(name, sizeof(name), "%s.OLD", filename);
+  return n > 0 && size_t(n) < sizeof(name);
+}
+
+bool pending_recovery(const char *filename, FS &fs) {
+  RecoveryName name;
+  return !recovery_name(filename, name) || fs.exists(name);
+}
+
+// Compare the closed, reopened file with the unmodified maps. This also
+// checks keys (not covered by the stock XOR), without a second bank in RAM.
+static bool verify_chunk(File &file, const char *sig, const ConfigMap &store) {
+  uint16_t count;
+  uint64_t checksum;
+  if (file.read() != sig[0] || file.read() != sig[1] ||
+      file.read(&count, sizeof(count)) != sizeof(count) || count != store.size() ||
+      file.read(&checksum, sizeof(checksum)) != sizeof(checksum))
+    return false;
+  for (const auto &i : store) {
+    KEY key;
+    VALUE value;
+    if (file.read(&key, sizeof(key)) != sizeof(key) || key != i.first ||
+        file.read(&value, sizeof(value)) != sizeof(value) || value != i.second)
+      return false;
+    checksum ^= value;
+  }
+  return checksum == 0;
+}
+
+// Rename cannot replace an existing file on every supported filesystem.
+// Never discard an earlier recovery copy or restore an old opt-in at boot.
+static bool promote(const char *filename, FS &fs) {
+  RecoveryName old;
+  if (!recovery_name(filename, old) || fs.exists(old)) return false;
+  const bool replace = fs.exists(filename);
+  if (replace && !fs.rename(filename, old)) return false;
+  if (!fs.rename(stage, filename)) {
+    if (replace && !fs.rename(old, filename))
+      HS::PokePopup(HS::ERROR_POPUP, "Check .OLD file");
+    return false;
+  }
+  // The new file is committed. If cleanup fails, report it and block
+  // future saves until the two copies have been inspected.
+  if (replace && !fs.remove(old))
+    HS::PokePopup(HS::ERROR_POPUP, "Check .OLD file");
+  return true;
+}
+
+static bool save_checked(const char *filename, FS &fs) {
+  if (pending_recovery(filename, fs) || fs.exists(stage)) return false;
+  dataFile = fs.open(stage, FILE_WRITE_BEGIN);
+  if (!dataFile) return false;
+  size_t size = save_chunk(0, "PZ", cfg_store);
+  if (size) size = save_chunk(size, "PX", data_store);
+  dataFile.close();
+  if (size) {
+    File check = fs.open(stage, FILE_READ);
+    const bool valid = check && check.size() == size &&
+        verify_chunk(check, "PZ", cfg_store) && verify_chunk(check, "PX", data_store);
+    check.close();
+    if (valid && promote(filename, fs)) return true;
+  }
+  fs.remove(stage);
+  return false;
+}
+
+bool save_config(const char *filename, FS &fs) {
+  if (save_checked(filename, fs)) return true;
+  HS::PokePopup(HS::ERROR_POPUP, pending_recovery(filename, fs) ? "Check .OLD file" : "Save failed!");
+  return false;
+}
+#else
 bool save_config(const char* filename, FS &fs)
 {
     SERIAL_PRINTLN("\nSaving Config: %s\n", filename);
@@ -160,10 +218,8 @@ bool save_config(const char* filename, FS &fs)
       if (sz) { // success!
         dataFile.close();
       } else {
-#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
         dataFile.close();
         success = false;
-#endif
         HS::PokePopup(HS::ERROR_POPUP, "Write ERROR !!");
       }
     } else {
@@ -182,6 +238,8 @@ bool save_config(const char* filename, FS &fs)
     return success;
 }
 
+#endif
+
 bool load_chunk(uint8_t *buf, const char *sig, ConfigMap &store) {
   // quick signature check
   if (buf[0] != sig[0] || buf[1] != sig[1]) return false;
@@ -199,6 +257,9 @@ bool load_chunk(uint8_t *buf, const char *sig, ConfigMap &store) {
           (uint64_t)buf[11] << 56;
   uint64_t computed_checksum = 0;
 
+#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+  if (!expected_record_count) return expected_checksum == 0;
+#endif
   size_t pos = 0;
   while (dataFile.available()) {
     uint8_t n = dataFile.read();
@@ -287,10 +348,17 @@ bool load_config(const char* filename, FS &fs)
     }
 #endif
     // check for every chunk signature
+#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+    // load_chunk reuses buf for records, so select the decoder only once.
+    const bool valid = buf[1] == 'Z' ? load_chunk(buf, "PZ", cfg_store)
+                                     : load_chunk(buf, "PX", data_store);
+#else
     const bool has_config = load_chunk(buf, "PZ", cfg_store);
     const bool has_data = load_chunk(buf, "PX", data_store);
+    const bool valid = has_config || has_data;
+#endif
 
-    if (!has_config && !has_data) {
+    if (!valid) {
       SERIAL_PRINTLN("PhzConfig: Bad signature... %x %x", buf[0], buf[1]);
       dataFile.close();
       return false; // no bueno
@@ -305,6 +373,35 @@ bool load_config(const char* filename, FS &fs)
 FLASHMEM
 bool backup_config()
 {
+#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+  // Preserve the exact bytes (map iteration order can change on load).
+  if (pending_recovery(BACKUP_FILENAME, myfs) || myfs.exists(stage)) return false;
+  File src = myfs.open(CONFIG_FILENAME, FILE_READ);
+  if (!src || !src.size()) return false;
+  File dst = myfs.open(stage, FILE_WRITE_BEGIN);
+  if (!dst) return false;
+  uint8_t buf[256], copy[sizeof(buf)];
+  const size_t size = src.size();
+  bool ok = true;
+  for (size_t offset = 0; ok && offset < size; offset += sizeof(buf)) {
+    const size_t n = size - offset < sizeof(buf) ? size - offset : sizeof(buf);
+    ok = src.read(buf, n) == n && dst.write(buf, n) == n;
+  }
+  dst.close();
+  if (ok) {
+    dst = myfs.open(stage, FILE_READ);
+    ok = dst && dst.size() == size && src.seek(0);
+    for (size_t offset = 0; ok && offset < size; offset += sizeof(buf)) {
+      const size_t n = size - offset < sizeof(buf) ? size - offset : sizeof(buf);
+      ok = src.read(buf, n) == n && dst.read(copy, n) == n && !memcmp(buf, copy, n);
+    }
+    dst.close();
+  }
+  src.close();
+  if (ok && promote(BACKUP_FILENAME, myfs)) return true;
+  myfs.remove(stage);
+  return false;
+#else
   File src = myfs.open(CONFIG_FILENAME, FILE_READ);
   if (!src) return false;
   myfs.remove(BACKUP_FILENAME);
@@ -320,6 +417,7 @@ bool backup_config()
   dst.close();
   if (!ok) myfs.remove(BACKUP_FILENAME);  // no partial backups
   return ok;
+#endif
 }
 
 FLASHMEM

@@ -1,0 +1,734 @@
+diff --git a/docs/ops/phz.toml b/docs/ops/phz.toml
+new file mode 100644
+index 0000000..79f8621
+--- /dev/null
++++ b/docs/ops/phz.toml
+@@ -0,0 +1,33 @@
++["PHZ"]
++prototype = "PHZ"
++prototype_set = "PHZ n"
++short = "Get or select PHZ device n (1..4)"
++description = """
++Select a configured Phazerville destination. Device 1 defaults to address 0x45;
++devices 2–4 default disabled. Selection and addresses reset when a scene loads.
++"""
++
++["PHZ.ADDR"]
++prototype = "PHZ.ADDR"
++prototype_set = "PHZ.ADDR address"
++short = "Get or set the selected PHZ destination address; 0 disables it"
++
++["PHZ.ERR"]
++prototype = "PHZ.ERR"
++short = "Return the last PHZ request result (0 transport OK, 1..5 or 7 error)"
++
++["PHZ.Q.IN"]
++prototype = "PHZ.Q.IN mapping value"
++short = "Write signed Teletype voltage value to Quadrants input mapping 1..32"
++
++["PHZ.Q.POS"]
++prototype = "PHZ.Q.POS mapping position"
++short = "Write normalized position 0..16384 to Quadrants input mapping 1..32"
++
++["PHZ.Q.OUT"]
++prototype = "PHZ.Q.OUT mapping"
++short = "Read signed Teletype voltage from Quadrants output mapping 1..32"
++
++["PHZ.Q.OK"]
++prototype = "PHZ.Q.OK"
++short = "Return validity cached by the last PHZ.Q.OUT read"
+diff --git a/module/Makefile b/module/Makefile
+index ae978d6..e2788ba 100644
+--- a/module/Makefile
++++ b/module/Makefile
+@@ -79,6 +79,6 @@ include $(MAKEFILE_PATH)
+ ../src/scanner.c: ../src/scanner.rl
+ 	ragel -C -G2 ../src/scanner.rl -o ../src/scanner.c
+ 
+-# Add the git commit id to a file for use when printing out the version
+-../module/gitversion.c: ../.git/HEAD ../.git/index
+-	echo "const char *git_version = \"$(shell cut -d '-' -f 1 <<< $(shell git describe --tags | cut -c 1-)) $(shell git describe --always --dirty --exclude '*' | tr '[a-z]' '[A-Z]')\";" > $@
++# RC1 source archive builds without Git metadata.
++../module/gitversion.c:
++	echo 'const char *git_version = "v5 PHZ RC1.1";' > $@
+diff --git a/module/config.mk b/module/config.mk
+index 49a9cac..9ea726b 100644
+--- a/module/config.mk
++++ b/module/config.mk
+@@ -61,6 +61,8 @@ TARGET = $(THIS).elf
+ 
+ # List of C source files.
+ CSRCS = \
++	../src/ops/phz.c \
++	../module/ii_checked.c \
+ 	../module/main.c					\
+ 	../module/edit_mode.c   				\
+ 	../module/flash.c					\
+diff --git a/module/flash.c b/module/flash.c
+index 5d4efd4..89f0554 100644
+--- a/module/flash.c
++++ b/module/flash.c
+@@ -115,6 +115,7 @@ void flash_read(uint8_t preset_no, scene_state_t *scene,
+ 
+     if (init_i2c_op_address) scene->i2c_op_address = -1;
+     ss_midi_init(scene);
++    ss_phz_init(scene);
+ }
+ 
+ uint8_t flash_last_saved_scene() {
+diff --git a/module/ii_checked.c b/module/ii_checked.c
+new file mode 100644
+index 0000000..458a400
+--- /dev/null
++++ b/module/ii_checked.c
+@@ -0,0 +1,42 @@
++#include "teletype_io.h"
++#include "i2c.h"
++#include <string.h>
++
++// The pinned TWI driver can retain its buffer pointer after TWI_BUSY. Keep
++// storage alive and do not reuse it after any driver failure. There is no scene
++// reset hook: only reboot clears this conservative PHZ-only fault latch.
++static uint8_t tx_buffer[16];
++static uint8_t rx_buffer[16];
++static int fault;
++
++#if !defined(__AVR32__)
++// Host callers exercise the public adapter contract with arbitrary arguments.
++// AVR32 callers are the fixed-size internal PHZ transactions, whose address is
++// checked at the sender boundary; omitting duplicate checks keeps NVRAM fixed.
++static int valid(uint8_t addr, const void *data, uint8_t length) {
++    return addr >= 0x08 && addr <= 0x77 && data && length && length <= 16;
++}
++#endif
++
++int tele_ii_tx_checked(uint8_t addr, const uint8_t *data, uint8_t length) {
++#if !defined(__AVR32__)
++    if (!valid(addr, data, length)) return -1; // TWI_INVALID_ARGUMENT
++#endif
++    if (fault) return fault;
++    memcpy(tx_buffer, data, length);
++    int status = i2c_leader_tx(addr, tx_buffer, length);
++    if (status) fault = status;
++    return status;
++}
++
++int tele_ii_rx_checked(uint8_t addr, uint8_t *data, uint8_t length) {
++#if !defined(__AVR32__)
++    if (!valid(addr, data, length)) return -1;
++#endif
++    if (fault) return fault;
++    memset(rx_buffer, 0, sizeof rx_buffer);
++    int status = i2c_leader_rx(addr, rx_buffer, length);
++    if (status) { fault = status; return status; }
++    memcpy(data, rx_buffer, length);
++    return 0;
++}
+diff --git a/simulator/Makefile b/simulator/Makefile
+index 8820ef2..bbe116e 100644
+--- a/simulator/Makefile
++++ b/simulator/Makefile
+@@ -1,7 +1,7 @@
+ .PHONY: clean
+ CFLAGS=-std=c99 -g -Wall -fno-common -DSIM -I. -I../src -I../libavr32/src
+ DEPS =
+-OBJ = tt.o ../src/teletype.o ../src/command.o ../src/helpers.o ../src/drum_helpers.o \
++OBJ = tt.o ../src/ops/phz.o ../src/teletype.o ../src/command.o ../src/helpers.o ../src/drum_helpers.o \
+ 	../src/every.o ../src/match_token.o ../src/scanner.o \
+ 	../src/scale.o ../src/scene_serialization.o \
+ 	../src/state.o ../src/table.o ../src/turtle.o ../src/chaos.o \
+diff --git a/simulator/tt.c b/simulator/tt.c
+index 9ed0e9e..f663067 100644
+--- a/simulator/tt.c
++++ b/simulator/tt.c
+@@ -127,6 +127,13 @@ void tele_ii_rx(uint8_t addr, uint8_t *data, uint8_t l) {
+     printf("\n");
+ }
+ 
++// No PHZ hardware in the simulator: fail explicitly, never fabricate success.
++int tele_ii_tx_checked(uint8_t addr, const uint8_t *data, uint8_t l) {
++    printf("PHZ transport unavailable in simulator\n");
++    return -3;
++}
++int tele_ii_rx_checked(uint8_t addr, uint8_t *data, uint8_t l) { return -3; }
++
+ void tele_scene(uint8_t i, uint8_t init_grid, uint8_t init_pattern) {
+     printf("SCENE  i:%" PRIu8, i);
+     printf("\n");
+diff --git a/src/match_token.rl b/src/match_token.rl
+index 17ef2c2..163c12c 100644
+--- a/src/match_token.rl
++++ b/src/match_token.rl
+@@ -7,6 +7,7 @@
+ #include "ops/op.h"
+ #include "ops/op_enum.h"
+ #include "helpers.h"
++#include "ops/phz.h"
+ 
+ %%{
+     machine match_token; # declare our ragel machine
+@@ -1152,6 +1153,8 @@
+ // matches a single token, out contains the token, return value indicates
+ // success or failure
+ bool match_token(const char *token, const size_t len, tele_data_t *out) {
++    if (len >= 3 && token[0] == 'P' && token[1] == 'H' && token[2] == 'Z')
++        return phz_match_token(token,len,out);
+     // required ragel declarations
+     int cs;                       // machine state
+     int act;                      // used with '=>'
+diff --git a/src/ops/op.c b/src/ops/op.c
+index 5c9a1f7..9c14d6a 100644
+--- a/src/ops/op.c
++++ b/src/ops/op.c
+@@ -24,6 +24,7 @@
+ #include "ops/midi.h"
+ #include "ops/orca.h"
+ #include "ops/patterns.h"
++#include "ops/phz.h"
+ #include "ops/queue.h"
+ #include "ops/seed.h"
+ #include "ops/stack.h"
+@@ -321,7 +322,9 @@ const tele_op_t *tele_ops[E_OP__LENGTH] = {
+     &op_MI_LC, &op_MI_LCC, &op_MI_LCCV, &op_MI_NL, &op_MI_N, &op_MI_NV,
+     &op_MI_V, &op_MI_VV, &op_MI_OL, &op_MI_O, &op_MI_CL, &op_MI_C, &op_MI_CC,
+     &op_MI_CCV, &op_MI_LCH, &op_MI_NCH, &op_MI_OCH, &op_MI_CCH, &op_MI_LE,
+-    &op_MI_CLKD, &op_MI_CLKR
++    &op_MI_CLKD, &op_MI_CLKR,
++    &op_PHZ, &op_PHZ_ADDR, &op_PHZ_Q_IN, &op_PHZ_Q_POS, &op_PHZ_Q_OUT, &op_PHZ_Q_OK,
++    &op_PHZ_ERR
+ };
+ 
+ /////////////////////////////////////////////////////////////////
+@@ -351,7 +354,8 @@ const tele_mod_t *tele_mods[E_MOD__LENGTH] = {
+     &mod_WS1, &mod_WS2,
+ 
+     // crow
+-    &mod_CROWN, &mod_CROW1, &mod_CROW2, &mod_CROW3, &mod_CROW4
++    &mod_CROWN, &mod_CROW1, &mod_CROW2, &mod_CROW3, &mod_CROW4,
++    &mod_PHZ1, &mod_PHZ2, &mod_PHZ3, &mod_PHZ4
+ };
+ 
+ /////////////////////////////////////////////////////////////////
+diff --git a/src/ops/op_enum.h b/src/ops/op_enum.h
+index 92c6c75..4961874 100644
+--- a/src/ops/op_enum.h
++++ b/src/ops/op_enum.h
+@@ -964,6 +964,13 @@ typedef enum {
+     E_OP_MI_LE,
+     E_OP_MI_CLKD,
+     E_OP_MI_CLKR,
++    E_OP_PHZ,
++    E_OP_PHZ_ADDR,
++    E_OP_PHZ_Q_IN,
++    E_OP_PHZ_Q_POS,
++    E_OP_PHZ_Q_OUT,
++    E_OP_PHZ_Q_OK,
++    E_OP_PHZ_ERR,
+     E_OP__LENGTH,
+ } tele_op_idx_t;
+ 
+@@ -1000,6 +1007,10 @@ typedef enum {
+     E_MOD_CROW2,
+     E_MOD_CROW3,
+     E_MOD_CROW4,
++    E_MOD_PHZ1,
++    E_MOD_PHZ2,
++    E_MOD_PHZ3,
++    E_MOD_PHZ4,
+     E_MOD__LENGTH,
+ } tele_mod_idx_t;
+ 
+diff --git a/src/ops/phz.c b/src/ops/phz.c
+new file mode 100644
+index 0000000..880b85e
+--- /dev/null
++++ b/src/ops/phz.c
+@@ -0,0 +1,154 @@
++#include "ops/phz.h"
++#include "helpers.h"
++#include "teletype.h"
++#include "teletype_io.h"
++#include <string.h>
++
++// Only the Quadrants RC1 protocol. Keep existing PHZ mapping OP indices.
++bool phz_match_token(const char *token, size_t length, tele_data_t *out) {
++    for (uint16_t i=E_OP_PHZ; i<=E_OP_PHZ_ERR; ++i) {
++        const char *name=tele_ops[i]->name;
++        if (strlen(name)==length && !memcmp(token,name,length)) {
++            out->tag=OP; out->value=i; return true;
++        }
++    }
++    if (length==4 && !memcmp(token,"PHZ",3) &&
++        token[3]>='1' && token[3]<='4') {
++        out->tag=MOD;
++        out->value=(int16_t)(E_MOD_PHZ1+token[3]-'1');
++        return true;
++    }
++    return false;
++}
++
++static void argument_error(scene_state_t *ss) { ss->phz.error=PHZ_ERR_ARGUMENT; }
++static void clear_error(scene_state_t *ss) { ss->phz.error=PHZ_ERR_NONE; }
++
++static void error_get(const void *NOTUSED(data), scene_state_t *ss,
++                      exec_state_t *NOTUSED(es), command_state_t *cs) {
++    cs_push(cs,ss->phz.error);
++}
++
++static bool send(scene_state_t *ss, const uint8_t *bytes, uint8_t size) {
++    uint8_t addr=ss->phz.address[ss->phz.selected];
++    if (!addr) {
++        ss->phz.error=PHZ_ERR_DISABLED;
++        return false;
++    }
++    if (tele_ii_tx_checked(addr,bytes,size)) {
++        ss->phz.error=PHZ_ERR_SEND;
++        return false;
++    }
++    clear_error(ss);
++    return true;
++}
++
++static void signal_write(const void *data, scene_state_t *ss,
++                         exec_state_t *NOTUSED(es), command_state_t *cs) {
++    uint8_t op=(uint8_t)(uintptr_t)data;
++    int16_t slot=cs_pop(cs);
++    int16_t value=cs_pop(cs);
++    if (slot<1 || slot>32 || (op==4 && (value<0 || value>16384))) {
++        argument_error(ss);
++        return;
++    }
++    uint16_t word=(uint16_t)value;
++    uint8_t tx[]={op,0,(uint8_t)slot,0,0,(uint8_t)(word>>8),(uint8_t)word};
++    send(ss,tx,sizeof tx);
++}
++
++static bool query(scene_state_t *ss, uint8_t op, uint8_t slot, uint16_t *word) {
++    uint8_t tx[]={op,0,slot};
++    uint8_t rx[4];
++    if (!send(ss,tx,sizeof tx)) return false;
++    if (tele_ii_rx_checked(ss->phz.address[ss->phz.selected],rx,sizeof rx)) {
++        ss->phz.error=PHZ_ERR_RECEIVE;
++        return false;
++    }
++    if (rx[2] || rx[3]) {
++        ss->phz.error=PHZ_ERR_PROTOCOL;
++        return false;
++    }
++    *word=(uint16_t)rx[0]<<8 | rx[1];
++    return true;
++}
++
++// Command 6 consumes the validity of the immediately preceding command 5.
++static void output(const void *NOTUSED(data), scene_state_t *ss,
++                   exec_state_t *NOTUSED(es), command_state_t *cs) {
++    int16_t slot=cs_pop(cs);
++    uint16_t value,valid;
++    ss->phz.output_valid=0;
++    if (slot<1 || slot>32) argument_error(ss);
++    else if (query(ss,5,slot,&value) && query(ss,6,slot,&valid)) {
++        if (valid==1) {
++            ss->phz.output_valid=1;
++            cs_push(cs,(int16_t)value);
++            return;
++        }
++        ss->phz.error=valid ? PHZ_ERR_PROTOCOL : PHZ_ERR_UNAVAILABLE;
++    }
++    cs_push(cs,0);
++}
++static void output_ok(const void *NOTUSED(data), scene_state_t *ss,
++                      exec_state_t *NOTUSED(es), command_state_t *cs) {
++    cs_push(cs,ss->phz.output_valid);
++}
++
++static void setting_get(const void *data, scene_state_t *ss,
++                        exec_state_t *NOTUSED(es), command_state_t *cs) {
++    cs_push(cs,(uintptr_t)data ? ss->phz.address[ss->phz.selected]
++                              : ss->phz.selected+1);
++}
++static void setting_set(const void *data, scene_state_t *ss,
++                        exec_state_t *NOTUSED(es), command_state_t *cs) {
++    int16_t value=cs_pop(cs);
++    if ((uintptr_t)data ? (value!=0 && (value<8 || value>0x77))
++                        : (value<1 || value>4)) {
++        argument_error(ss); return;
++    }
++    ss->phz.output_valid=0;
++    if ((uintptr_t)data) ss->phz.address[ss->phz.selected]=(uint8_t)value;
++    else ss->phz.selected=(uint8_t)(value-1);
++    clear_error(ss);
++}
++static void scoped(uint8_t slot, scene_state_t *ss, exec_state_t *es,
++                   const tele_command_t *command) {
++    uint8_t saved=ss->phz.selected;
++    uint8_t outer_scope=ss->phz.scope_active;
++    ss->phz.scope_active=1;
++    ss->phz.output_valid=0;
++    ss->phz.selected=slot;
++    process_command(ss,es,command);
++    // Scene reset clears scope_active; never restore an old scene's selection.
++    if (ss->phz.scope_active) {
++        ss->phz.selected=saved;
++        ss->phz.scope_active=outer_scope;
++    }
++    ss->phz.output_valid=0;
++}
++#define PHZ_SCOPE(N, SLOT) \
++static void scope##N(scene_state_t *ss, exec_state_t *es, \
++                     command_state_t *NOTUSED(cs), const tele_command_t *c) { \
++    scoped(SLOT,ss,es,c); \
++}
++PHZ_SCOPE(1,0)
++PHZ_SCOPE(2,1)
++PHZ_SCOPE(3,2)
++PHZ_SCOPE(4,3)
++#define PHZ_GET_OP(n,g,p,r,d) \
++    { .name=n, .get=g, .set=NULL, .params=p, .returns=r, \
++      .data=(const void *)(uintptr_t)(d) }
++#define PHZ_GET_SET_OP(n,g,s,p,r,d) \
++    { .name=n, .get=g, .set=s, .params=p, .returns=r, \
++      .data=(const void *)(uintptr_t)(d) }
++const tele_op_t op_PHZ =PHZ_GET_SET_OP("PHZ",setting_get,setting_set,0,true,0);
++const tele_op_t op_PHZ_ADDR =PHZ_GET_SET_OP("PHZ.ADDR",setting_get,setting_set,0,true,1);
++const tele_op_t op_PHZ_ERR =PHZ_GET_OP("PHZ.ERR",error_get,0,true,0);
++const tele_op_t op_PHZ_Q_IN =PHZ_GET_OP("PHZ.Q.IN",signal_write,2,false,3);
++const tele_op_t op_PHZ_Q_POS =PHZ_GET_OP("PHZ.Q.POS",signal_write,2,false,4);
++const tele_op_t op_PHZ_Q_OUT =PHZ_GET_OP("PHZ.Q.OUT",output,1,true,0);
++const tele_op_t op_PHZ_Q_OK =PHZ_GET_OP("PHZ.Q.OK",output_ok,0,true,0);
++#define PHZ_MOD(N) const tele_mod_t mod_PHZ##N = \
++    { .name="PHZ" #N, .func=scope##N, .params=0 }
++PHZ_MOD(1); PHZ_MOD(2); PHZ_MOD(3); PHZ_MOD(4);
+diff --git a/src/ops/phz.h b/src/ops/phz.h
+new file mode 100644
+index 0000000..edefb59
+--- /dev/null
++++ b/src/ops/phz.h
+@@ -0,0 +1,15 @@
++#ifndef OPS_PHZ_H
++#define OPS_PHZ_H
++#include "ops/op.h"
++bool phz_match_token(const char *token, size_t length, tele_data_t *out);
++extern const tele_op_t op_PHZ;
++extern const tele_op_t op_PHZ_ADDR;
++extern const tele_op_t op_PHZ_ERR;
++enum {
++    PHZ_ERR_NONE=0, PHZ_ERR_ARGUMENT=1, PHZ_ERR_DISABLED=2,
++    PHZ_ERR_SEND=3, PHZ_ERR_RECEIVE=4, PHZ_ERR_PROTOCOL=5,
++    PHZ_ERR_UNAVAILABLE=7
++};
++extern const tele_op_t op_PHZ_Q_IN, op_PHZ_Q_POS, op_PHZ_Q_OUT, op_PHZ_Q_OK;
++extern const tele_mod_t mod_PHZ1, mod_PHZ2, mod_PHZ3, mod_PHZ4;
++#endif
+diff --git a/src/scanner.rl b/src/scanner.rl
+index 9d557c0..ae7a94c 100644
+--- a/src/scanner.rl
++++ b/src/scanner.rl
+@@ -1,6 +1,5 @@
+ #include "scanner.h"
+ 
+-#include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+ 
+@@ -10,6 +9,15 @@
+ 
+ const size_t kMaxTokenLength = 32;
+ 
++// Diagnostics need only a bounded token copy, not formatted I/O (which pulls
++// the full printf implementation into the AVR32 firmware).
++static void token_error(char error_msg[TELE_ERROR_MSG_LENGTH],
++                        const char *token, size_t length) {
++    if (length >= TELE_ERROR_MSG_LENGTH) length = TELE_ERROR_MSG_LENGTH - 1;
++    memcpy(error_msg, token, length);
++    error_msg[length] = '\0';
++}
++
+ %%{
+     machine scanner; # declare our ragel machine
+     write data;      # write any ragel data here
+@@ -51,9 +59,14 @@ error_t scanner(const char *data, tele_command_t *out,
+             // token matched
+ 
+             // copy the matched token to buf
+-            char buf[kMaxTokenLength];
++            char buf[kMaxTokenLength + 1];
+             size_t len = te-ts;
+-            if (len > kMaxTokenLength) len = kMaxTokenLength;
++            if (len > kMaxTokenLength) {
++                // Reject the whole token; a truncated prefix may be a valid OP
++                // or number. Only the diagnostic may be shortened.
++                token_error(error_msg, ts, len);
++                return E_LENGTH;
++            }
+             memcpy(buf, ts, len);
+             buf[len] = '\0';
+ 
+@@ -70,7 +83,7 @@ error_t scanner(const char *data, tele_command_t *out,
+             }
+             else {
+                 // can't match the token, fail
+-                strcpy(error_msg, buf);
++                token_error(error_msg, buf, len);
+                 return E_PARSE;
+             }
+         }
+diff --git a/src/state.c b/src/state.c
+index d334367..db14b03 100644
+--- a/src/state.c
++++ b/src/state.c
+@@ -17,6 +17,7 @@ void ss_init(scene_state_t *ss) {
+     ss_grid_init(ss);
+     ss_rand_init(ss);
+     ss_midi_init(ss);
++    ss_phz_init(ss);
+     ss->delay.count = 0;
+     for (size_t i = 0; i < NB_NBX_SCALES; i++) {
+         ss->variables.n_scale_bits[i] = bit_reverse(0b101011010101, 12);
+@@ -33,6 +34,11 @@ void ss_init(scene_state_t *ss) {
+     ss->i2c_op_address = -1;
+ }
+ 
++void ss_phz_init(scene_state_t *ss) {
++    memset(&ss->phz, 0, sizeof ss->phz);
++    ss->phz.address[0] = 69;
++}
++
+ void ss_variables_init(scene_state_t *ss) {
+     const scene_variables_t default_variables = {
+         // variables that haven't been explicitly initialised, will be set to 0
+diff --git a/src/state.h b/src/state.h
+index c1f9acf..84ecb76 100644
+--- a/src/state.h
++++ b/src/state.h
+@@ -271,9 +271,14 @@ typedef struct {
+     cal_data_t cal;
+     int8_t i2c_op_address;
+     scene_midi_t midi;
++    // Runtime-only PHZ destinations; not part of the saved scene format.
++    struct {
++        uint8_t selected, address[4], output_valid, scope_active, error;
++    } phz;
+ } scene_state_t;
+ 
+ extern void ss_init(scene_state_t *ss);
++extern void ss_phz_init(scene_state_t *ss);
+ extern void ss_variables_init(scene_state_t *ss);
+ extern void ss_patterns_init(scene_state_t *ss);
+ extern void ss_pattern_init(scene_state_t *ss, size_t pattern_no);
+diff --git a/src/teletype.c b/src/teletype.c
+index dbb9400..0ded553 100644
+--- a/src/teletype.c
++++ b/src/teletype.c
+@@ -1,7 +1,6 @@
+ #include "teletype.h"
+ 
+ #include <stdint.h>  // types
+-#include <stdio.h>   // printf
+ #include <string.h>
+ #include <unistd.h>  // ssize_t
+ 
+@@ -15,6 +14,15 @@
+ 
+ bool processing_delays = false;
+ 
++static void name_error(char error_msg[TELE_ERROR_MSG_LENGTH], const char *name) {
++    size_t i = 0;
++    while (i < TELE_ERROR_MSG_LENGTH - 1 && name[i]) {
++        error_msg[i] = name[i];
++        ++i;
++    }
++    error_msg[i] = '\0';
++}
++
+ /////////////////////////////////////////////////////////////////
+ // DELAY ////////////////////////////////////////////////////////
+ 
+@@ -70,14 +78,14 @@ error_t validate(const tele_command_t *c,
+ 
+             // if we're not a first_cmd we need to return something
+             if (!first_cmd && !op->returns) {
+-                strcpy(error_msg, op->name);
++                name_error(error_msg, op->name);
+                 return E_NOT_LEFT;
+             }
+ 
+             stack_depth -= op->params;
+ 
+             if (stack_depth < 0) {
+-                strcpy(error_msg, op->name);
++                name_error(error_msg, op->name);
+                 return E_NEED_PARAMS;
+             }
+ 
+@@ -102,7 +110,7 @@ error_t validate(const tele_command_t *c,
+                 mod_error = E_EXTRA_PARAMS;
+ 
+             if (mod_error != E_OK) {
+-                strcpy(error_msg, tele_mods[word_value]->name);
++                name_error(error_msg, tele_mods[word_value]->name);
+                 return mod_error;
+             }
+ 
+diff --git a/src/teletype_io.h b/src/teletype_io.h
+index af89f26..c19504b 100644
+--- a/src/teletype_io.h
++++ b/src/teletype_io.h
+@@ -42,6 +42,12 @@ extern void tele_has_stack(bool has_stack);
+ extern void tele_cv_off(uint8_t i, int16_t v);
+ extern void tele_ii_tx(uint8_t addr, uint8_t *data, uint8_t l);
+ extern void tele_ii_rx(uint8_t addr, uint8_t *data, uint8_t l);
++// PHZ-only checked path: 0 means full driver transfer; negative means failure.
++// 1..16 bytes, address 0x08..0x77. No retries. Driver errors latch until reboot.
++// RX output is unchanged on failure. Foreground, non-reentrant calls only.
++// These do not establish application success or recover the shared I2C bus.
++extern int tele_ii_tx_checked(uint8_t addr, const uint8_t *data, uint8_t l);
++extern int tele_ii_rx_checked(uint8_t addr, uint8_t *data, uint8_t l);
+ extern void tele_scene(uint8_t i, uint8_t init_grid, uint8_t init_pattern);
+ 
+ // called when a pattern is updated
+diff --git a/tests/Makefile b/tests/Makefile
+index f292619..eea4d04 100644
+--- a/tests/Makefile
++++ b/tests/Makefile
+@@ -1,7 +1,7 @@
+ .PHONY: clean test
+ CFLAGS = -std=c99 -g -Wall -fno-common -DSIM -I../src -I../libavr32/src
+ 
+-tests: main.o \
++tests: main.o ../src/ops/phz.o \
+ 	log.o \
+ 	match_token_tests.o op_mod_tests.o \
+ 	parser_tests.o process_tests.o \
+diff --git a/tests/match_token_tests.c b/tests/match_token_tests.c
+index 252abe0..596101e 100644
+--- a/tests/match_token_tests.c
++++ b/tests/match_token_tests.c
+@@ -37,7 +37,27 @@ TEST match_token_should_return_mod() {
+     PASS();
+ }
+ 
++TEST phz_tokens_require_exact_matches() {
++    const char *bad[] = {"PH", "PHZ.", "PHZ0", "PHZ5", "PHZ10", "PHZ1X",
++        "PHZ.Q", "PHZ.Q.I", "PHZ.Q.INX", "PHZ.Q.IN PHZ", "PHZPHZ", "phz",
++        "PHZ.QTZ", "PHZ.QTZ.", "PHZ.QTZ.CAPX", "PHZ.QTZ.REPLACE",
++        "PHZ.QTZ.SCALEX", "PHZ.I2M", "PHZ.I2M.", "PHZ.I2M.CX",
++        "PHZ.I2M.C.BX", "PHZ.I2M.C.SCX", "PHZ.I2M.C.TRPX"};
++    tele_data_t data;
++    for (size_t i=0; i<sizeof(bad)/sizeof(bad[0]); ++i)
++        ASSERT_FALSEm(bad[i], match_token(bad[i],strlen(bad[i]),&data));
++    const char bounded[] = {'P','H','Z','1','X'};
++    ASSERT(match_token(bounded,4,&data));
++    ASSERT_EQ(data.tag,MOD);
++    ASSERT_EQ(data.value,E_MOD_PHZ1);
++    ASSERT_FALSE(match_token(bounded,5,&data));
++    const char nul[] = {'P','H','Z',0,'X'};
++    ASSERT_FALSE(match_token(nul,sizeof nul,&data));
++    PASS();
++}
++
+ SUITE(match_token_suite) {
+     RUN_TEST(match_token_should_return_op);
+     RUN_TEST(match_token_should_return_mod);
++    RUN_TEST(phz_tokens_require_exact_matches);
+ }
+diff --git a/tests/process_tests.c b/tests/process_tests.c
+index 0863210..67ec939 100644
+--- a/tests/process_tests.c
++++ b/tests/process_tests.c
+@@ -359,7 +359,96 @@ TEST test_P_ROT_3() {
+     PASS();
+ }
+ 
++#include <stdio.h>
++#include "teletype_io.h"
++static int reply, unavailable, inject, trace;
++static unsigned transfers;
++static uint8_t selector, address, last[7];
++int tele_ii_tx_checked(uint8_t addr, const uint8_t *bytes, uint8_t size) {
++    if (size != 3 && size != 7) return -1;
++    if (inject == 1) return -1;
++    transfers++;
++    memcpy(last, bytes, size);
++    address = addr;
++    selector = bytes[0];
++    if (trace) {
++        fprintf(stderr,"PHZFRAME %u",size);
++        for (int i=0; i<size; ++i) fprintf(stderr," %u",bytes[i]);
++        fprintf(stderr,"\n");
++    }
++    return 0;
++}
++
++int tele_ii_rx_checked(uint8_t addr, uint8_t *bytes, uint8_t size) {
++    if (addr != address || size != 4 || inject == 2) return -1;
++    int value = selector == 5 ? reply : !unavailable;
++    if (trace) fprintf(stderr,"PHZREPLY %d\n",value);
++    bytes[0] = (uint16_t)value >> 8;
++    bytes[1] = value;
++    bytes[2] = 0;
++    bytes[3] = inject == 3;
++    return 0;
++}
++
++TEST test_phz() {
++    scene_state_t ss;
++    ss_init(&ss);
++#define PHZ_CHECK(expected, ...) do { \
++    char *cmds[] = { __VA_ARGS__ }; \
++    CHECK_CALL(process_helper_state(&ss,sizeof cmds / sizeof cmds[0],cmds,expected)); \
++} while (0)
++    PHZ_CHECK(1,"PHZ");
++    PHZ_CHECK(69,"PHZ.ADDR");
++    trace = getenv("PHZ_TRACE") != NULL;
++    reply = -4096;
++    PHZ_CHECK(-4096,"PHZ.Q.IN 1 -4096","PHZ.Q.OUT 32");
++    ASSERT_EQ(address,69);
++    ASSERT_EQ(transfers,3);
++    PHZ_CHECK(1,"PHZ.Q.OK");
++    PHZ_CHECK(0,"PHZ.ERR");
++    reply = 4096;
++    PHZ_CHECK(4096,"PHZ.Q.IN 1 4096","PHZ.Q.OUT 32");
++    reply = 0;
++    PHZ_CHECK(0,"PHZ.Q.POS 1 8192","PHZ.Q.OUT 32");
++    PHZ_CHECK(1,"PHZ.Q.OK");
++    reply = 9830;
++    PHZ_CHECK(9830,"PHZ.Q.IN 2 8192","PHZ.Q.OUT 31");
++    reply = 0;
++    PHZ_CHECK(0,"PHZ.Q.IN 2 0","PHZ.Q.OUT 31");
++    PHZ_CHECK(1,"PHZ.Q.OK");
++    unavailable = 1;
++    PHZ_CHECK(0,"PHZ.Q.OUT 1");
++    PHZ_CHECK(0,"PHZ.Q.OK");
++    PHZ_CHECK(7,"PHZ.ERR");
++    trace = unavailable = 0;
++    unsigned before = transfers;
++    PHZ_CHECK(1,"PHZ.Q.IN 0 0","PHZ.ERR");
++    PHZ_CHECK(1,"PHZ.Q.POS 1 16385","PHZ.ERR");
++    PHZ_CHECK(1,"PHZ.Q.OUT 33","PHZ.ERR");
++    PHZ_CHECK(2,"PHZ2: PHZ.Q.IN 1 4096","PHZ.ERR");
++    ASSERT_EQ(before,transfers);
++    PHZ_CHECK(1,"PHZ2: PHZ.ADDR 70","PHZ");
++    PHZ_CHECK(0,"PHZ2: PHZ.Q.POS 32 16384","PHZ.ERR");
++    ASSERT_EQ(address,70);
++    const uint8_t frame[]={4,0,32,0,0,64,0};
++    ASSERT_EQ(memcmp(frame,last,7),0);
++    PHZ_CHECK(69,"PHZ.ADDR");
++    for (inject=1; inject<=3; ++inject) {
++        PHZ_CHECK(0,"PHZ.Q.OUT 32");
++        PHZ_CHECK(0,"PHZ.Q.OK");
++        PHZ_CHECK(inject+2,"PHZ.ERR");
++    }
++    inject = 0;
++    PHZ_CHECK(70,"PHZ 2","PHZ.ADDR");
++    ss_phz_init(&ss);
++    PHZ_CHECK(69,"PHZ.ADDR");
++    PHZ_CHECK(0,"PHZ 2","PHZ.ADDR");
++#undef PHZ_CHECK
++    PASS();
++}
++
+ SUITE(process_suite) {
++    RUN_TEST(test_phz);
+     RUN_TEST(test_numbers);
+     RUN_TEST(test_ADD);
+     RUN_TEST(test_PROB);

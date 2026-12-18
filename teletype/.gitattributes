@@ -1,0 +1,4 @@
+teletype.hex binary
+source.tar.gz binary
+rc1.patch -text -whitespace
+LICENSE -text -whitespace

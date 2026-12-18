@@ -20,7 +20,9 @@
 // SOFTWARE.
 
 #pragma once
+#ifdef PHZ_QUADRANTS_II
 #include "ii/DirectionChangePrompt.h"
+#endif
 
 #ifdef USB_GAMEPAD
 #include <USBHost_t36.h>
@@ -72,7 +74,9 @@ public:
 
     void Resume() {
         SetBank(bank_num);
+#ifdef PHZ_QUADRANTS_II
         phz::ii::Resume(true);
+#endif
 
         if (preset_id < 0) {
           LoadFromPreset(queued_preset < 0 ? 0 : queued_preset);
@@ -103,11 +107,13 @@ public:
                            PhzConfig::pending_recovery(bank_filename);
       const bool success = on_sd ? PhzConfig::load_config(bank_filename, SD)
                                  : PhzConfig::load_config(bank_filename);
-      ii_bank_error = !success && present;
+      bank_error = !success && present;
       if (!success) PhzConfig::clear_config();
-      if (ii_bank_error) PokePopup(HS::ERROR_POPUP, "Bank read error");
+      if (bank_error) PokePopup(HS::ERROR_POPUP, "Bank read error");
+#ifdef PHZ_QUADRANTS_II
       ii_pending = -1;
       phz::ii::Invalidate();
+#endif
       phz::ii::ScanBank();
 
       LoadGlobals();
@@ -227,7 +233,10 @@ public:
           data = PackPackables(HS::cvmap[i*4], HS::cvmap[i*4+1], HS::cvmap[i*4+2], HS::cvmap[i*4+3]);
           PhzConfig::setValue(preset_key | (CVMAP_KEY + i), data);
         }
+#ifdef PHZ_QUADRANTS_II
+        // Audio saves leave the destination preset's extension keys intact.
         phz::ii::Save(id);
+#endif
         PhzConfig::deleteKey(preset_key | OLD_TRIGMAP_KEY);
         PhzConfig::deleteKey(preset_key | (OLD_TRIGMAP_KEY + 1));
 
@@ -549,7 +558,9 @@ public:
             next_applet_index[hemisphere] = active_applet_index[hemisphere] = index;
             return;
         }
+#ifdef PHZ_QUADRANTS_II
         if (!ii_loading) phz::ii::Invalidate();
+#endif
         next_->BaseStart(hemisphere);
         // make sure we've called Start before changing the shared pointer
         active_applet[hemisphere] = next_;
@@ -646,9 +657,11 @@ public:
     }
 
     void mainloop() {
+#ifdef PHZ_QUADRANTS_II
         const int pending = __atomic_exchange_n(&ii_pending, -1, __ATOMIC_RELAXED);
         if (pending >= 0) LoadFromPreset(pending);
         if (phz::ii::address) phz::ii::Service();
+#endif
         timeout = 0;
         // top-level MIDI-to-CV handling - alters frame outputs
         ProcessMIDI(usbMIDI);
@@ -893,7 +906,9 @@ public:
 
         // cancel preset select or config screens
         if (config_page || preset_cursor) {
+#ifdef PHZ_QUADRANTS_II
           ii_prompt.Cancel();
+#endif
           preset_cursor = 0;
           config_page = HIDE_CONFIG;
           HS::popup_tick = 0;
@@ -992,16 +1007,20 @@ public:
       else if (config_cursor < TRIGMAP1) config_page = CONFIG_SETTINGS;
       else if (config_cursor < QUANT1) config_page = INPUT_SETTINGS;
       else if (config_cursor < MIDIMAP1) config_page = QUANTIZER_SETTINGS;
-      else if (config_cursor < II_ENABLE) config_page = MIDI_MAPS_PAGE;
+      else if (config_cursor <= MIDIMAP32) config_page = MIDI_MAPS_PAGE;
+#ifdef PHZ_QUADRANTS_II
       else if (config_cursor < MIDI_THRU_SERIAL) config_page = II_MAPS_PAGE;
+#endif
       else if (config_cursor < SHOWHIDELIST) config_page = MIDI_ROUTING_PAGE;
       else config_page = LAST_PAGE;
     }
     void ToggleConfigMenu() {
+#ifdef PHZ_QUADRANTS_II
       if (config_page == II_MAPS_PAGE) {
         ii_prompt.Cancel();
         isEditing = false;
       }
+#endif
       if (config_page) {
         config_page = HIDE_CONFIG;
       } else {
@@ -1061,9 +1080,11 @@ private:
     char bank_filename[16] = "BANK_000.DAT";
     uint8_t bank_num = 0;
     int queued_preset = -1;
+#ifdef PHZ_QUADRANTS_II
     volatile int ii_pending = -1;
     bool ii_loading = false;
-    bool ii_bank_error = false;
+#endif
+    bool bank_error = false;
     int preset_cursor = 0;
     HemisphereApplet *active_applet[4]; // Pointers to actual applets
     int active_applet_index[4]; // Indexes to applets
@@ -1109,7 +1130,9 @@ private:
       INPUT_SETTINGS,
       QUANTIZER_SETTINGS,
       MIDI_MAPS_PAGE,
+#ifdef PHZ_QUADRANTS_II
       II_MAPS_PAGE,
+#endif
       MIDI_ROUTING_PAGE,
       SHOWHIDE_APPLETS,
 
@@ -1153,7 +1176,9 @@ private:
         MIDIMAP25, MIDIMAP26, MIDIMAP27, MIDIMAP28,
         MIDIMAP29, MIDIMAP30, MIDIMAP31, MIDIMAP32,
 
+#ifdef PHZ_QUADRANTS_II
         II_ENABLE, II_ADDRESS, II_SLOT, II_DIRECTION, II_DETAIL,
+#endif
 
         // MIDI Routing
         MIDI_THRU_SERIAL,  MIDI_THRU_USBDEV,  MIDI_THRU_USBHOST1,  MIDI_THRU_USBHOST2,
@@ -1232,24 +1257,33 @@ private:
       ++cycle %= 6;
     }
 
+#ifdef PHZ_QUADRANTS_II
     int ii_slot = 0;
     int ii_edit_value = 0;
     phz::ii::DirectionChangePrompt ii_prompt;
     void DrawIiMaps() const;
     void IiPress(int h);
     void IiTurn(int dir);
+#endif
 
     void ConfigEncoderAction(int h, int dir) {
+#ifdef PHZ_QUADRANTS_II
         if (config_page == II_MAPS_PAGE && isEditing && !preset_cursor) {
           IiTurn(dir);
           return;
         }
+#endif
         if (!isEditing && !preset_cursor) {
           if (h == 0) { // change pages
             config_page += dir;
             config_page = constrain(config_page, LOADSAVE_POPUP, LAST_PAGE);
 
-            const int cursorpos[] = { 0, LOAD_PRESET, TRIG_LENGTH, TRIGMAP1, QUANT1, MIDIMAP1, II_ENABLE, MIDI_THRU_SERIAL, SHOWHIDELIST };
+            const int cursorpos[] = { 0, LOAD_PRESET, TRIG_LENGTH, TRIGMAP1, QUANT1, MIDIMAP1,
+#ifdef PHZ_QUADRANTS_II
+                                      II_ENABLE,
+#endif
+                                      MIDI_THRU_SERIAL, SHOWHIDELIST };
+            static_assert(ARRAY_SIZE(cursorpos) == LAST_PAGE + 1, "Missing config page");
             config_cursor = cursorpos[config_page];
           } else if (config_page == SHOWHIDE_APPLETS) {
             showhide_cursor.Scroll(dir);
@@ -1368,10 +1402,12 @@ private:
             return;
         }
 
+#ifdef PHZ_QUADRANTS_II
         if (config_page == II_MAPS_PAGE) {
           IiPress(h);
           return;
         }
+#endif
         if (config_page == MIDI_ROUTING_PAGE) {
           ToggleMidiRouting(config_cursor - MIDI_THRU_SERIAL);
           return;
@@ -1381,7 +1417,9 @@ private:
           case RANDOMIZE_PRESET:
             // reset input mappings to defaults
             HS::Init();
+#ifdef PHZ_QUADRANTS_II
             phz::ii::Replace(phz::ii::Routes{});
+#endif
             Randomizer(true);
             jump_trig_.Clear();
             config_page = HIDE_CONFIG;
@@ -1685,10 +1723,12 @@ FLASHMEM __attribute__((noinline)) void AppQuadrants::View() const {
         draw_applets = false;
         break;
 
+#ifdef PHZ_QUADRANTS_II
       case II_MAPS_PAGE:
         DrawIiMaps();
         draw_applets = false;
         break;
+#endif
 
       case MIDI_ROUTING_PAGE:
         DrawMidiRouting(config_cursor - MIDI_THRU_SERIAL);
@@ -1749,6 +1789,7 @@ FLASHMEM __attribute__((noinline)) void AppQuadrants::View() const {
     }
 }
 
+#ifdef PHZ_QUADRANTS_II
 FLASHMEM void AppQuadrants::IiTurn(int dir) {
   using namespace phz::ii;
   if (!dir || ii_prompt.Pending()) return;
@@ -1873,6 +1914,7 @@ FLASHMEM void AppQuadrants::DrawIiMaps() const {
     graphics.printf("I2C dropped %lu", (unsigned long)bus.dropped);
   }
 }
+#endif
 
 void QuadrantSysExHandler() {
   // TODO
@@ -1932,12 +1974,14 @@ FLASHMEM void AppQuadrants::HandleAppEvent(OC::AppEvent event) {
 
     case OC::APP_EVENT_SCREENSAVER_ON:
     case OC::APP_EVENT_SUSPEND:
+#ifdef PHZ_QUADRANTS_II
         if (event == OC::APP_EVENT_SUSPEND) {
           phz::ii::Resume(false);
           ii_pending = -1;
           ii_prompt.Cancel();
           if (config_page == II_MAPS_PAGE) isEditing = false;
         }
+#endif
         Suspend();
         break;
 
@@ -2180,7 +2224,12 @@ void AppQuadrants::HandleEncoderEvent(const UI::Event &event) {
 FLASHMEM
 void AppQuadrants::StoreToPreset(int id) {
   if (id < 0 || id >= QUAD_PRESET_COUNT) return;
-  if (ii_bank_error || (phz::ii::IsTagged(id) && !phz::ii::Prepare(id))) {
+  if (bank_error) return;
+#ifdef PHZ_QUADRANTS_II
+  if (phz::ii::IsTagged(id) && !phz::ii::Prepare(id)) {
+#else
+  if (phz::ii::IsInvalid(id)) {
+#endif
     HS::PokePopup(HS::ERROR_POPUP, "Bad I2C preset");
     return;
   }
@@ -2189,7 +2238,11 @@ void AppQuadrants::StoreToPreset(int id) {
 FLASHMEM
 void AppQuadrants::LoadFromPreset(int id) {
   if (id < 0 || id >= QUAD_PRESET_COUNT) return;
-  if (ii_bank_error) return;
+  if (bank_error) return;
+#ifndef PHZ_QUADRANTS_II
+  queued_preset = -1;
+  if (!phz::ii::IsInvalid(id)) load_from_preset(id);
+#else
   if (!ii_loading && !phz::ii::NeedsService(id)) {
     load_from_preset(id);
     return;
@@ -2221,4 +2274,5 @@ void AppQuadrants::LoadFromPreset(int id) {
   phz::ii::Commit();
   phz::ii::Resume(true);
   ii_loading = false;
+#endif
 }

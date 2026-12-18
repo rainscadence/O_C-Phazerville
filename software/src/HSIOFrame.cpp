@@ -891,7 +891,7 @@ void HS::IOFrame::Send(OC::IOFrame *ioframe) {
       if (i < DAC_CHANNEL_COUNT) {
         const int value = outputs[i].get(output_atten[i]);
         ioframe->outputs.set_pitch_value(i, value);
-#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+#ifdef PHZ_QUADRANTS_II
         if (phz::ii::bus.open && i < 8) {
           auto& routes = phz::ii::bus.routes;
           const unsigned channel = routes.outputs[i];

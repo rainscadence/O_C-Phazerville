@@ -1,5 +1,24 @@
 #pragma once
+#include "OC_options.h"
+
+// MULTIBOOT is the linked slot. The saved boot choice can differ from
+// the running image after a temporary selection in the boot menu.
+#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE) && defined(MULTIBOOT) && MULTIBOOT == 1 \
+  && defined(USB_MIDI) && !defined(USB_MIDI_AUDIO_SERIAL)
+  #define PHZ_QUADRANTS_II
+#endif
+
 #if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+namespace phz {
+  namespace ii {
+    void ScanBank();
+    void Deleted(int id);
+    bool IsInvalid(int id);
+  }
+}
+#endif
+
+#ifdef PHZ_QUADRANTS_II
   #include "Follower.h"
 namespace phz {
   namespace ii {
@@ -11,10 +30,8 @@ namespace phz {
     void Service();
     void Replace(const Routes& routes);
     void Invalidate();
-    void ScanBank();
     bool Prepare(int id);
     void Save(int id);
-    void Deleted(int id);
     bool NeedsService(int id);
     bool IsTagged(int id);
     void Commit();

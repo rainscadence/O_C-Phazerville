@@ -137,7 +137,8 @@ static bool SaveGlobalSettings() {
   Pack(data, PackLocation{16, 1}, global_settings.encoders_enable_acceleration);
   Pack(data, PackLocation{17, 1}, 1); // v2.0 first-run validation
   PhzConfig::setValue(METADATA_KEY, data);
-#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+  // A and X retain B's key from the loaded globals without rewriting it.
+#ifdef PHZ_QUADRANTS_II
   if (I2C_Expansion) {
     if (phz::ii::settings.enabled)
       PhzConfig::setValue(phz::ii::Settings::key, phz::ii::settings.Pack());

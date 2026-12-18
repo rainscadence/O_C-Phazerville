@@ -44,7 +44,7 @@ public:
   util::SemitoneQuantizer semitone_quant;
 
   uint8_t IiChannel() const {
-#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+#ifdef PHZ_QUADRANTS_II
     return phz::ii::Binding(this, false);
 #else
     return 0;
@@ -80,7 +80,7 @@ public:
   }
 
   int RawIn() const {
-#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+#ifdef PHZ_QUADRANTS_II
     if (const auto channel = IiChannel())
       return phz::ii::bus.routes.bank.InputValue(channel - 1);
 #endif
@@ -146,7 +146,7 @@ public:
     return oldtype != source_type();
   }
   void ChangeSource(int dir) {
-#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+#ifdef PHZ_QUADRANTS_II
     const bool end = (dir < 0 && !source) ||
         (dir > 0 && source_type() == TYPE_INTERNAL && index() + 1 == channel_count(TYPE_INTERNAL));
     if (phz::ii::SelectInput(this, false, dir, end)) return;
@@ -186,7 +186,7 @@ public:
   }
 
   const char * InputName() const {
-#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+#ifdef PHZ_QUADRANTS_II
     if (const auto channel = IiChannel()) return phz::ii::Label(channel);
 #endif
     static char in_label[] = "C 1";
@@ -338,7 +338,7 @@ public:
     return oldtype != source_type();
   }
   void ChangeSource(int dir) {
-#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+#ifdef PHZ_QUADRANTS_II
     const bool end = (dir < 0 && !source) ||
         (dir > 0 && source_type() == TYPE_INTERNAL && index() + 1 == channel_count(TYPE_INTERNAL));
     if (phz::ii::SelectInput(this, true, dir, end)) return;
@@ -393,7 +393,7 @@ public:
   }
 
   bool Gate() const {
-#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+#ifdef PHZ_QUADRANTS_II
     if (const auto channel = IiChannel())
       return phz::ii::bus.routes.bank.InputValue(channel - 1) > GATE_THRESHOLD;
 #endif
@@ -473,7 +473,7 @@ public:
     }
   }
   char const* InputName() const {
-#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+#ifdef PHZ_QUADRANTS_II
     if (const auto channel = IiChannel()) return phz::ii::Label(channel);
 #endif
     static char in_label[] = "T 1";
@@ -552,7 +552,7 @@ public:
   }
 
   uint8_t IiChannel() const {
-#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+#ifdef PHZ_QUADRANTS_II
     return phz::ii::Binding(this, true);
 #else
     return 0;

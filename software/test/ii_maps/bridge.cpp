@@ -1,5 +1,7 @@
 // Host-only stand-ins for the platform API. Exercise the actual callbacks,
 // foreground consumer, selector and preset hooks in one translation unit.
+#define MULTIBOOT 1
+#define USB_MIDI
 #include "ii/QuadrantsIO.cpp"
 #include <cstdio>
 using namespace phz::ii;

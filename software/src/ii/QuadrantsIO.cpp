@@ -1,8 +1,42 @@
-#include "OC_options.h"
+#include "QuadrantsIO.h"
 #if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
-  #include "QuadrantsIO.h"
-  #include "HSIOFrame.h"
+  #include "QuadrantsPreset.h"
   #include "PhzConfig.h"
+namespace phz {
+  namespace ii {
+    // Both Quadrants slots share banks. Validate in the foreground so
+    // audio mode can use the native sources without interpreting live routes.
+    static Preset::Status status[32] = {};
+    FLASHMEM static Preset::Status Read(int id, Preset& p) {
+      return p.ReadFrom([id](unsigned key, uint64_t& v) {
+        return PhzConfig::getValue((id << 11) | key, v);
+      });
+    }
+    FLASHMEM void ScanBank() {
+      Preset p;
+      for (int id = 0; id < 32; ++id) {
+        status[id] = Read(id, p);
+  #ifndef PHZ_QUADRANTS_II
+        if (status[id] == Preset::Status::Tagged) {
+          Routes scratch;
+          if (!p.Decode(scratch)) status[id] = Preset::Status::Invalid;
+        }
+  #endif
+      }
+    }
+    void Deleted(int id) {
+      status[id] = Preset::Status::Stock;
+    }
+
+    bool IsInvalid(int id) {
+      return status[id] == Preset::Status::Invalid;
+    }
+  }
+}
+#endif
+
+#ifdef PHZ_QUADRANTS_II
+  #include "HSIOFrame.h"
   #include "OC_gpio.h"
   #include <Wire.h>
 namespace phz {
@@ -48,7 +82,6 @@ namespace phz {
         bus.Request(bytes);
         Wire.write(bytes, sizeof(bytes));
       }
-      Preset::Status status[32] = {};
       Routes staged;
       bool custom = false;
     }
@@ -100,15 +133,6 @@ namespace phz {
       if (active) Resume(true);
     }
 
-    FLASHMEM static Preset::Status Read(int id, Preset& p) {
-      return p.ReadFrom([id](unsigned key, uint64_t& v) {
-        return PhzConfig::getValue((id << 11) | key, v);
-      });
-    }
-    FLASHMEM void ScanBank() {
-      Preset p;
-      for (int id = 0; id < 32; ++id) status[id] = Read(id, p);
-    }
     bool NeedsService(int id) {
       return custom || bus.open || status[id] != Preset::Status::Stock;
     }
@@ -140,10 +164,6 @@ namespace phz {
       }
       status[id] = custom ? Preset::Status::Tagged : Preset::Status::Stock;
     }
-    void Deleted(int id) {
-      status[id] = Preset::Status::Stock;
-    }
-
     static int Destination(const void* map, bool digital) {
       for (int i = 0; i < 8; ++i)
         if (digital ? map == &HS::trigmap[i] : map == &HS::cvmap[i]) return (digital ? 8 : 0) + i;

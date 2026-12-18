@@ -63,6 +63,7 @@ MIDI_CREATE_INSTANCE(HardwareSerial, Serial8, MIDI1);
 #include "AudioIO.h"
 #include "usb_desc.h"
 #include "ii/QuadrantsIO.h"
+#include "ii/Settings.h"
 #include "Wire.h"
 #ifdef MULTIBOOT
 #include "util/cachedisable.h"
@@ -70,7 +71,7 @@ MIDI_CREATE_INSTANCE(HardwareSerial, Serial8, MIDI1);
 
 FLASHMEM __attribute__((noinline)) 
 void ScanI2C() {
-#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+#ifdef PHZ_QUADRANTS_II
   if (phz::ii::address) return;
 #endif
   noInterrupts();
@@ -199,7 +200,7 @@ FLASHMEM __attribute__((noinline)) void BootMenu(const bool show) {
       graphics.invertRect(1, 15, 127, 9);
     }
     graphics.setPrintPos(1, 25);
-    graphics.print("B: MIDI");
+    graphics.print("B: MIDI + I2C");
     if (any_held && 1 == OC::calibration_data.bootchoice()) {
       graphics.invertRect(1, 25, 127, 9);
     }
@@ -457,19 +458,23 @@ FLASHMEM void setup() {
 
   // use default global config file in LFS
   bool firstrun = !PhzConfig::load_config();
-#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+#ifdef PHZ_QUADRANTS_II
   uint64_t ii_setting = 0, metadata = 0;
   if (!firstrun && !reset_settings && PhzConfig::getValue(1 << 8, metadata)
       && (metadata & (1 << 17)))
     PhzConfig::getValue(phz::ii::Settings::key, ii_setting);
   phz::ii::Boot(ii_setting);
+#elif defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+  // Stock leader initialization, after the boot selector has dispatched B.
+  Wire.begin();
+  Wire.setClock(100000);
 #endif
 #ifdef __IMXRT1062__
   if (firstrun) {
     // GLOBALS.CFG missing/corrupt: try the boot-time backup before the
     // ConfirmReset flow gets a chance to threaten a factory wipe.
     if (PhzConfig::load_config(PhzConfig::BACKUP_FILENAME)) {
-#if defined(ARDUINO_TEENSY41) && !defined(NO_HEMISPHERE)
+#if defined(ARDUINO_TEENSY41)
       // Never turn an obsolete backup opt-in into a valid primary on the
       // next restart. Leave any stranded .OLD for explicit recovery.
       uint64_t prior = 0;

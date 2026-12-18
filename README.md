@@ -2,6 +2,13 @@
 
 Phazerville Suite - firmware for o_C and O.R.N.8
 ===
+
+> **Community RC1 · Quadrants I²C for T41** (under test)
+>
+> Choose **B · MIDI + I2C** and opt in on the I2C Maps page. Stock Crow v4.0.5 works with the included script.
+>
+> [Quick start](crow/README.md) · [PDF guide](crow/Phazerville-Crow-RC1.pdf) · [Lua library](crow/phz.lua) · [Download both](crow/Phazerville-Crow-RC1.zip?raw=true)
+
 [![SynthDad is pretty cool ;P](http://img.youtube.com/vi/kT94mBjvVQI/0.jpg)](http://www.youtube.com/watch?v=kT94mBjvVQI "Ornament and Crime Teensy 4.1 with Phazerville. What's New and Improved?")
 
 <details><summary>More Videos...</summary>

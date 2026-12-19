@@ -9,7 +9,9 @@ Phazerville Suite - firmware for o_C and O.R.N.8
 >
 > [Quick start](crow/README.md) · [PDF guide](crow/Phazerville-Crow-RC1.pdf) · [Lua library](crow/phz.lua) · [Download both](crow/Phazerville-Crow-RC1.zip?raw=true)
 >
-> Using **Teletype** as the I²C leader? The `PHZ` operators require [Teletype PHZ RC1.1 firmware and setup instructions](teletype/README.md). This optional build has passed offline checks and awaits hardware testing.
+> Using **Teletype** as the I²C leader? The `PHZ` operators require [Teletype PHZ RC1.2 firmware and setup instructions](teletype/README.md). This optional build has passed offline checks and awaits hardware testing.
+>
+> [Teletype tester ZIP](teletype/Teletype-v5-PHZ-RC1.2-Quadrants.zip?raw=true) · [ZIP checksum](teletype/Teletype-v5-PHZ-RC1.2-Quadrants.zip.sha256?raw=true)
 
 [![SynthDad is pretty cool ;P](http://img.youtube.com/vi/kT94mBjvVQI/0.jpg)](http://www.youtube.com/watch?v=kT94mBjvVQI "Ornament and Crime Teensy 4.1 with Phazerville. What's New and Improved?")
 

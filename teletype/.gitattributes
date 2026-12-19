@@ -2,3 +2,5 @@ teletype.hex binary
 source.tar.gz binary
 rc1.patch -text -whitespace
 LICENSE -text -whitespace
+# Preserve the generated manual byte-for-byte with the checksummed tester ZIP.
+docs/teletype.html -text -whitespace linguist-generated=true

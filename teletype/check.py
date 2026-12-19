@@ -1,6 +1,7 @@
 """Check the Teletype package and replay its parsed PHZ commands against Quadrants."""
 import hashlib
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -12,6 +13,7 @@ root = here.parent
 def check_hex(path):
     base = entry = None
     seen = set()
+    image = bytearray(0x4E000)
     eof = False
     for number, line in enumerate(path.read_text().splitlines(), 1):
         raw = bytes.fromhex(line[1:])
@@ -28,6 +30,7 @@ def check_hex(path):
                 if address in seen or not 0x80000000 <= address < 0x8004E000:
                     raise ValueError(f"Overlapping or out-of-range byte at {address:#x}")
                 seen.add(address)
+                image[address - 0x80000000] = data[address - base - offset]
         elif kind == 1 and not offset and not data:
             eof = True
         else:
@@ -35,10 +38,54 @@ def check_hex(path):
     if not eof or entry != 0x80000008 or entry not in seen or min(seen) != 0x80000000:
         raise ValueError("Missing reset, entry or EOF")
     print(f"HEX verified, {len(seen)} bytes, last byte {max(seen):#x}")
+    return image
 
 
-def replay(tmp):
+def check_help(src, tmp, image):
+    """Exercise the packaged search implementation against its actual help pages."""
+    help_c = (src / "module/help_mode.c").read_text()
+    version = (src / "PHZ_VERSION").read_text().strip()
+    page = help_c.split("const char* help18[")[1].split("};")[0]
+    lines = re.findall(r'"([^"]*)"', page)
+    if len(lines) != 29 or any(s.encode() + b"\0" not in image for s in lines + [version]):
+        raise ValueError("Missing PHZ version or help string in HEX")
+    font = (src / "libavr32/src/font.c").read_text()
+    widths = {chr(int(n, 16)): 7 - int(a) - int(b) for n, a, b in
+              re.findall(r"0x([0-9a-fA-F]+)UL,.*?\*/ (\d), (\d),", font)}
+    if max(sum(widths[c] for c in line) for line in lines) > 119:
+        raise ValueError("Help text exceeds the display space")
+    test = tmp / "search.c"
+    declarations = help_c[help_c.index("#define HELP_PAGES"):help_c.index("static uint8_t page_no;")]
+    state = help_c[help_c.index("typedef struct {"):help_c.index("typedef enum {")]
+    search = help_c[help_c.index("bool text_search_forward", help_c.index("void set_help_mode()")):
+                    help_c.index("void process_help_keys")]
+    test.write_text("""#include <stdbool.h>
+#include <stdint.h>
+#include <assert.h>
+#include <string.h>
+""" + declarations + state + search + """
+int main(void) {
+    const char *names[] = {"PHZ", "PHZ.ADDR", "PHZ.Q.IN", "PHZ.Q.POS",
+                           "PHZ.Q.OUT", "PHZ.Q.OK", "PHZ.ERR",
+                           "PHZ1:", "PHZ2:", "PHZ3:", "PHZ4:"};
+    assert(HELP_PAGES == 18 && help_pages[17] == help18 && help_length[17] == 29);
+    for (int i = 0; i < 11; ++i) {
+        search_state_t f = {0, 0}, r = {HELP18_LENGTH, 0};
+        assert(text_search_forward(&f, names[i], help18, HELP18_LENGTH));
+        assert(text_search_reverse(&r, names[i], help18, HELP18_LENGTH));
+        if (i) assert(f.line == r.line && !f.ch && !r.ch);
+    }
+    return 0;
+}
+""")
+    subprocess.run(["cc", "-std=c99", test, "-o", tmp / "search"], check=True)
+    subprocess.run([tmp / "search"], check=True)
+    print(f"{version} help verified, 29 lines and 11 names searchable both ways")
+
+
+def replay(tmp, image):
     subprocess.run(["tar", "-xzf", here / "source.tar.gz", "-C", tmp], check=True)
+    check_help(tmp / "teletype-phz-rc1", tmp, image)
     tests = tmp / "teletype-phz-rc1/tests"
     subprocess.run(["make", "-j4", "tests"], cwd=tests, check=True)
     result = subprocess.run(["./tests"], cwd=tests, text=True, stderr=subprocess.PIPE,
@@ -69,6 +116,6 @@ if __name__ == "__main__":
         digest, name = line.split()
         if hashlib.sha256((here / name).read_bytes()).hexdigest() != digest:
             raise ValueError(f"Checksum mismatch for {name}")
-    check_hex(here / "teletype.hex")
+    image = check_hex(here / "teletype.hex")
     with tempfile.TemporaryDirectory() as work:
-        replay(Path(work))
+        replay(Path(work), image)

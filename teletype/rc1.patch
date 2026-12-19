@@ -1,44 +1,161 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index b4981cf..5d37ba3 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,5 +1,16 @@
+ # Changelog
+ 
++## v5 PHZ RC1.2 (community build)
++
++- Add searchable Phazerville help and integrate all seven PHZ operators and
++  four destination modifiers into the manual and I2C cheat sheet.
++- Keep the RC1.1 Quadrants protocol, existing operator numbers and scene layout.
++
++## v5 PHZ RC1.1 (community build)
++
++- Add opt-in Quadrants control from Teletype, signed and normalized input
++  writes, output validity and transfer diagnostics. Reset destinations on scene load.
++
+ ## v5.0.x:
+ 
+ - **FIX**: fix risk of crash/corruption in help mode reverse search
+diff --git a/PHZ_VERSION b/PHZ_VERSION
+new file mode 100644
+index 0000000..ead82ae
+--- /dev/null
++++ b/PHZ_VERSION
+@@ -0,0 +1 @@
++v5 PHZ RC1.2
+diff --git a/docs/ops/phz.md b/docs/ops/phz.md
+new file mode 100644
+index 0000000..3fb714b
+--- /dev/null
++++ b/docs/ops/phz.md
+@@ -0,0 +1,33 @@
++## Phazerville (PHZ)
++
++Use Teletype as the only I2C leader with Phazerville RC1 on a T41 with
++I2C expansion. Boot in B (MIDI + I2C). In Quadrants hold B, find I2C Maps
++after MIDI Maps, and enable the follower at 0x45. Save globally and reboot
++into B after changing the follower or its address.
++
++### Pitch and gate from Live
++
++Load AttenOff at unity with zero offset in the upper left and Logic (BUFA)
++in the upper right. Set I01 to a bipolar input (-5 to +5 V), I02 to a 0 to
++5 V input, I32 to publish A and I31 to publish C. In Input Mapping (B + Y),
++assign CV1 to I01 and TR3 to I02. Save to an unused preset (A + X).
++The argument `m` selects mapping 1 to 32.
++
++With outputs unpatched, check that `PHZ.ADDR` reads 69. Enter one line at
++a time, pausing after writes. Avoid tight polling loops.
++
++    PHZ.Q.IN 1 4096
++    PHZ.Q.OUT 32
++    PHZ.Q.OK
++    PHZ.Q.POS 1 8192
++    PHZ.Q.OUT 32
++    PHZ.Q.OK
++    PHZ.Q.IN 2 8192
++    PHZ.Q.OUT 31
++    PHZ.Q.IN 2 0
++    PHZ.Q.OUT 31
++
++Expect 4096 (+2.5 V) and flag 1, then 0 and 1 at the bipolar midpoint.
++Logic returns about 9830 (6 V) high and 0 low. Readback is before the DAC.
++A failed read also returns 0. For example, `PHZ.Q.OUT 1` reads an input,
++so `PHZ.Q.OK` returns 0 and `PHZ.ERR` returns 7.
 diff --git a/docs/ops/phz.toml b/docs/ops/phz.toml
 new file mode 100644
-index 0000000..79f8621
+index 0000000..f8edf23
 --- /dev/null
 +++ b/docs/ops/phz.toml
-@@ -0,0 +1,33 @@
+@@ -0,0 +1,66 @@
 +["PHZ"]
 +prototype = "PHZ"
 +prototype_set = "PHZ n"
-+short = "Get or select PHZ device n (1..4)"
-+description = """
-+Select a configured Phazerville destination. Device 1 defaults to address 0x45;
-+devices 2–4 default disabled. Selection and addresses reset when a scene loads.
-+"""
++short = "Read or select destination 1 to 4."
 +
 +["PHZ.ADDR"]
 +prototype = "PHZ.ADDR"
-+prototype_set = "PHZ.ADDR address"
-+short = "Get or set the selected PHZ destination address; 0 disables it"
-+
-+["PHZ.ERR"]
-+prototype = "PHZ.ERR"
-+short = "Return the last PHZ request result (0 transport OK, 1..5 or 7 error)"
++prototype_set = "PHZ.ADDR a"
++short = "Address 8 to 119. Default 69. Zero disables."
++description = """
++Read or set the selected address in decimal (8 to 119). Use 69 for 0x45 or 70
++for 0x46. Scene load selects 1 at 69 and disables 2 to 4. Put any custom
++address in Init. Zero disables only this Teletype destination. Set the follower on the
++O_C separately. For example, `PHZ2: PHZ.ADDR 70` configures destination 2
++and returns to the previous selection.
++"""
 +
 +["PHZ.Q.IN"]
-+prototype = "PHZ.Q.IN mapping value"
-+short = "Write signed Teletype voltage value to Quadrants input mapping 1..32"
++prototype = "PHZ.Q.IN m v"
++short = "Write signed CV. 8192 = 5 V. Range clips."
 +
 +["PHZ.Q.POS"]
-+prototype = "PHZ.Q.POS mapping position"
-+short = "Write normalized position 0..16384 to Quadrants input mapping 1..32"
++prototype = "PHZ.Q.POS m p"
++short = "Min 0, midpoint 8192, max 16384."
 +
 +["PHZ.Q.OUT"]
-+prototype = "PHZ.Q.OUT mapping"
-+short = "Read signed Teletype voltage from Quadrants output mapping 1..32"
++prototype = "PHZ.Q.OUT m"
++short = "Read output m. Check PHZ.Q.OK next."
 +
 +["PHZ.Q.OK"]
 +prototype = "PHZ.Q.OK"
-+short = "Return validity cached by the last PHZ.Q.OUT read"
++short = "Last OUT valid = 1, invalid or cleared = 0."
++description = """
++Return the cached validity of the last read without bus traffic. This flag
++cannot confirm a write. Setting the destination or address, entering or
++leaving a scoped command, and loading a scene clear it. For paired OUT and
++OK calls select the destination first with `PHZ n`.
++"""
++
++["PHZ.ERR"]
++prototype = "PHZ.ERR"
++short = "Status. 0 = no error, 7 = unavailable."
++description = """
++Read the PHZ status before another operation changes it. Codes are 0 for no
++detected error, 1 for invalid argument, 2 for disabled destination, 3 for
++send failure, 4 for receive failure, 5 for malformed reply and 7 for unavailable
++output. A successful send cannot verify routing. On 3 or 4 stop traffic and
++check the boot mode, follower and address. Power down before rewiring.
++A driver fault blocks PHZ transfers until Teletype reboots.
++"""
++
++["PHZ1"]
++prototype = "PHZ1: ..."
++short = "Use destination 1 for one command."
++
++["PHZ2"]
++prototype = "PHZ2: ..."
++short = "Use destination 2 for one command."
++
++["PHZ3"]
++prototype = "PHZ3: ..."
++short = "Use destination 3 for one command."
++
++["PHZ4"]
++prototype = "PHZ4: ..."
++short = "Use destination 4 for one command."
+diff --git a/docs/whats_new.md b/docs/whats_new.md
+index 4dabecc..630c138 100644
+--- a/docs/whats_new.md
++++ b/docs/whats_new.md
+@@ -1,5 +1,12 @@
+ # Updates
+ 
++## v5 PHZ RC1.2 (community build)
++
++Control Quadrants in Phazerville RC1 from Teletype. Use `PHZ.Q.IN` for pitch
++and gates, `PHZ.Q.POS` for a position within a range and `PHZ.Q.OUT` followed
++by `PHZ.Q.OK` for readback. Press Alt-H and search for PHZ with Ctrl-F.
++See Phazerville (PHZ) in the operator reference for the example patch.
++
+ ## v5.0.x
+ 
+ - **FIX**: fix risk of crash/corruption in help mode reverse search
 diff --git a/module/Makefile b/module/Makefile
-index ae978d6..e2788ba 100644
+index ae978d6..c6c10f5 100644
 --- a/module/Makefile
 +++ b/module/Makefile
 @@ -79,6 +79,6 @@ include $(MAKEFILE_PATH)
@@ -49,8 +166,8 @@ index ae978d6..e2788ba 100644
 -../module/gitversion.c: ../.git/HEAD ../.git/index
 -	echo "const char *git_version = \"$(shell cut -d '-' -f 1 <<< $(shell git describe --tags | cut -c 1-)) $(shell git describe --always --dirty --exclude '*' | tr '[a-z]' '[A-Z]')\";" > $@
 +# RC1 source archive builds without Git metadata.
-+../module/gitversion.c:
-+	echo 'const char *git_version = "v5 PHZ RC1.1";' > $@
++../module/gitversion.c: ../PHZ_VERSION
++	echo 'const char *git_version = "$(shell cat ../PHZ_VERSION)";' > $@
 diff --git a/module/config.mk b/module/config.mk
 index 49a9cac..9ea726b 100644
 --- a/module/config.mk
@@ -76,6 +193,222 @@ index 5d4efd4..89f0554 100644
  }
  
  uint8_t flash_last_saved_scene() {
+diff --git a/module/help_mode.c b/module/help_mode.c
+index 0cc535c..9ffa000 100644
+--- a/module/help_mode.c
++++ b/module/help_mode.c
+@@ -16,12 +16,12 @@
+ ////////////////////////////////////////////////////////////////////////////////
+ // Help text ///////////////////////////////////////////////////////////////////
+ 
+-#define HELP_PAGES 17
++#define HELP_PAGES 18
+ 
+ // clang-format off
+ 
+ #define HELP1_LENGTH 71
+-const char* help1[HELP1_LENGTH] = { "1/17 HELP",
++const char* help1[HELP1_LENGTH] = { "1/18 HELP",
+                                     "[ ] NAVIGATE HELP PAGES",
+                                     "UP/DOWN TO SCROLL",
+                                     "CTRL-F  SEARCH FORWARD",
+@@ -94,7 +94,7 @@ const char* help1[HELP1_LENGTH] = { "1/17 HELP",
+                                     "SHIFT-2|SHOW/HIDE TURTLE" };
+ 
+ #define HELP2_LENGTH 25
+-const char* help2[HELP2_LENGTH] = { "2/17 VARIABLES",
++const char* help2[HELP2_LENGTH] = { "2/18 VARIABLES",
+                                     " ",
+                                     "X, Y, Z|GENERAL PURPOSE",
+                                     "T|USE FOR TIME",
+@@ -121,7 +121,7 @@ const char* help2[HELP2_LENGTH] = { "2/17 VARIABLES",
+                                     "    GET/PRINT VALUE" };
+ 
+ #define HELP3_LENGTH 78
+-const char* help3[HELP3_LENGTH] = { "3/17 PARAMETERS",
++const char* help3[HELP3_LENGTH] = { "3/18 PARAMETERS",
+                                     " ",
+                                     "TR A-D|SET TR VALUE (0,1)",
+                                     "TR.TIME A-D|TR PULSE TIME",
+@@ -201,7 +201,7 @@ const char* help3[HELP3_LENGTH] = { "3/17 PARAMETERS",
+                                     "   RESET FADER X CALIBRATION" };
+ 
+ #define HELP4_LENGTH 95
+-const char* help4[HELP4_LENGTH] = { "4/17 DATA AND TABLES",
++const char* help4[HELP4_LENGTH] = { "4/18 DATA AND TABLES",
+                                     " ",
+                                     "ALL PARAMS HAVE 16B RANGE",
+                                     "-32768 TO 32767",
+@@ -299,7 +299,7 @@ const char* help4[HELP4_LENGTH] = { "4/17 DATA AND TABLES",
+                                     };
+ 
+ #define HELP5_LENGTH 130
+-const char* help5[HELP5_LENGTH] = { "5/17 OPERATORS",
++const char* help5[HELP5_LENGTH] = { "5/18 OPERATORS",
+                                     " ",
+                                     "RAND A|RANDOM 0 - A",
+                                     "RRAND A B|RANDOM A - B",
+@@ -431,7 +431,7 @@ const char* help5[HELP5_LENGTH] = { "5/17 OPERATORS",
+                                     "TR.PULSE X|PULSE TR X" };
+ 
+ #define HELP6_LENGTH 48
+-const char* help6[HELP6_LENGTH] = { "6/17 PRE :",
++const char* help6[HELP6_LENGTH] = { "6/18 PRE :",
+                                     " ",
+                                     "EACH PRE NEEDS A : FOLLOWED",
+                                     "BY A COMMAND TO OPERATE ON",
+@@ -481,7 +481,7 @@ const char* help6[HELP6_LENGTH] = { "6/17 PRE :",
+                                     "BREAK|STOP EXECUTION" };
+ 
+ #define HELP7_LENGTH 43
+-const char* help7[HELP7_LENGTH] = { "7/17 PATTERNS",
++const char* help7[HELP7_LENGTH] = { "7/18 PATTERNS",
+                                     " ",
+                                     "// DIRECT ACCESS",
+                                     "P A|GET VAL AT INDEX A",
+@@ -526,7 +526,7 @@ const char* help7[HELP7_LENGTH] = { "7/17 PATTERNS",
+                                     "P.MAP:|APPLY FUNC" };
+ 
+ #define HELP8_LENGTH 135
+-const char* help8[HELP8_LENGTH] = { "8/17 GRID",
++const char* help8[HELP8_LENGTH] = { "8/18 GRID",
+                                     " ",
+                                     "G.RST|RESET EVERYTHING",
+                                     "G.CLR|CLEAR ALL LEDS",
+@@ -662,7 +662,7 @@ const char* help8[HELP8_LENGTH] = { "8/17 GRID",
+                                     "G.GFDR.RN group min max",
+                                     "    SET FADER RANGE FOR .V" };
+ #define HELP9_LENGTH 17
+-const char* help9[HELP9_LENGTH] = { "9/17 TURTLE",
++const char* help9[HELP9_LENGTH] = { "9/18 TURTLE",
+                                     " ",
+                                     "// CRAWLS TRACKER DATA",
+                                     "@|GET/SET DATA",
+@@ -681,7 +681,7 @@ const char* help9[HELP9_LENGTH] = { "9/17 TURTLE",
+                                     "@SHOW 1/0|DISPLAY < ON TRACKER" };
+ 
+ #define HELP10_LENGTH 67
+-const char* help10[HELP10_LENGTH] = { "10/17 MIDI IN",
++const char* help10[HELP10_LENGTH] = { "10/18 MIDI IN",
+                                       " ",
+                                       "MI.$",
+                                       "MI.$ x",
+@@ -750,7 +750,7 @@ const char* help10[HELP10_LENGTH] = { "10/17 MIDI IN",
+                                       "    RESET CLOCK COUNTER" };
+ 
+ #define HELP11_LENGTH 39
+-const char* help11[HELP11_LENGTH] = { "11/17 GENERIC I2C",
++const char* help11[HELP11_LENGTH] = { "11/18 GENERIC I2C",
+                                       " ",
+                                       "IIA",
+                                       "    GET I2C ADDRESS",
+@@ -791,7 +791,7 @@ const char* help11[HELP11_LENGTH] = { "11/17 GENERIC I2C",
+                                       "    BYTE QUERY BYTE PARAMS" };
+ 
+ #define HELP12_LENGTH 36
+-const char* help12[HELP12_LENGTH] = { "12/17 TELEX INPUT",
++const char* help12[HELP12_LENGTH] = { "12/18 TELEX INPUT",
+                                       " ",
+                                       "TI.PARAM X|(TI.PRM)",
+                                       "    GET KNOB VALUE",
+@@ -829,7 +829,7 @@ const char* help12[HELP12_LENGTH] = { "12/17 TELEX INPUT",
+                                       "    RESET CALIB FOR DEVICE D" };
+ 
+ #define HELP13_LENGTH 164
+-const char* help13[HELP13_LENGTH] = { "13/17 TELEX OUTPUT",
++const char* help13[HELP13_LENGTH] = { "13/18 TELEX OUTPUT",
+                                       " ",
+                                       "TO.TR X Y",
+                                       "    SET TR VALUE (0/1)",
+@@ -995,7 +995,7 @@ const char* help13[HELP13_LENGTH] = { "13/17 TELEX OUTPUT",
+                                       "    RESET CV CALIB" };
+ 
+ #define HELP14_LENGTH 140
+-const char* help14[HELP14_LENGTH] = { "14/17 ANSIBLE",
++const char* help14[HELP14_LENGTH] = { "14/18 ANSIBLE",
+                                       " ",
+                                       "ANS.G.LED X Y",
+                                       "    READ GRID LED STATE",
+@@ -1137,7 +1137,7 @@ const char* help14[HELP14_LENGTH] = { "14/17 ANSIBLE",
+                                       "    (E.G. N 6, V -1)" };
+ 
+ #define HELP15_LENGTH 85
+-const char* help15[HELP15_LENGTH] = { "15/17 JUST FRIENDS & W/",
++const char* help15[HELP15_LENGTH] = { "15/18 JUST FRIENDS & W/",
+                                       " ",
+                                       "JF.ADDR X",
+                                       "    SETS JF II ADDRESS",
+@@ -1224,7 +1224,7 @@ const char* help15[HELP15_LENGTH] = { "15/17 JUST FRIENDS & W/",
+                                       "    SET LOOP STATE ON/OFF" };
+ 
+ #define HELP16_LENGTH 197
+-const char* help16[HELP16_LENGTH] = { "16/17 DISTING EX",
++const char* help16[HELP16_LENGTH] = { "16/18 DISTING EX",
+                                       "EX",
+                                       "    GET CURRENT UNIT",
+                                       "EX X",
+@@ -1423,7 +1423,7 @@ const char* help16[HELP16_LENGTH] = { "16/17 DISTING EX",
+                                       "    SAVE RIGHT PRESET"};
+ 
+ #define HELP17_LENGTH 198
+-const char* help17[HELP17_LENGTH] = { "17/17 I2C2MIDI",
++const char* help17[HELP17_LENGTH] = { "17/18 I2C2MIDI",
+                                       " ",
+                                       "I2M.CH x",
+                                       "I2M.# x",
+@@ -1622,6 +1622,37 @@ const char* help17[HELP17_LENGTH] = { "17/17 I2C2MIDI",
+                                       "    SEND NOTE OFF TO ALL",
+                                       "    RESET NOTE PARAMETERS" };
+ 
++#define HELP18_LENGTH 29
++const char* help18[HELP18_LENGTH] = { "18/18 PHZ QUADRANTS",
++                                      "O_C B MIDI + I2C",
++                                      "FOLLOWER ON, SAVE, BOOT",
++                                      "PHZ N   SELECT 1-4",
++                                      "OMIT N TO READ",
++                                      "PHZ.ADDR A   8-119",
++                                      "OMIT A TO READ",
++                                      "69=0X45  70=0X46",
++                                      "0 DISABLES TARGET",
++                                      "PHZ1: ...   TARGET 1",
++                                      "PHZ2: ...   TARGET 2",
++                                      "PHZ3: ...   TARGET 3",
++                                      "PHZ4: ...   TARGET 4",
++                                      "M = MAP SLOT 1-32",
++                                      "PHZ.Q.IN M V",
++                                      "  4096 = 2.5V",
++                                      "  8192 = 5V GATE",
++                                      "PHZ.Q.POS M P",
++                                      "  0-16384 ACROSS RANGE",
++                                      "  8192 = MIDPOINT",
++                                      "PHZ.Q.OUT M",
++                                      "  READ OUTPUT, THEN",
++                                      "PHZ.Q.OK   LAST READ",
++                                      "  1 VALID, 0 INVALID",
++                                      "PHZ.ERR   STATUS",
++                                      "  0 OK  1 ARG  2 OFF",
++                                      "  3 TX   4 RX",
++                                      "  DRIVER FAULT: REBOOT",
++                                      "  5 REPLY  7 NO OUTPUT" };
++
+ // clang-format on
+ 
+ ////////////////////////////////////////////////////////////////////////////////
+@@ -1630,12 +1661,12 @@ const char* help17[HELP17_LENGTH] = { "17/17 I2C2MIDI",
+ const char** help_pages[HELP_PAGES] = { help1,  help2,  help3,  help4,  help5,
+                                         help6,  help7,  help8,  help9,  help10,
+                                         help11, help12, help13, help14, help15,
+-                                        help16, help17 };
++                                        help16, help17, help18 };
+ const uint8_t help_length[HELP_PAGES] = {
+     HELP1_LENGTH,  HELP2_LENGTH,  HELP3_LENGTH,  HELP4_LENGTH,  HELP5_LENGTH,
+     HELP6_LENGTH,  HELP7_LENGTH,  HELP8_LENGTH,  HELP9_LENGTH,  HELP10_LENGTH,
+     HELP11_LENGTH, HELP12_LENGTH, HELP13_LENGTH, HELP14_LENGTH, HELP15_LENGTH,
+-    HELP16_LENGTH, HELP17_LENGTH
++    HELP16_LENGTH, HELP17_LENGTH, HELP18_LENGTH
+ };
+ 
+ static uint8_t page_no;
 diff --git a/module/ii_checked.c b/module/ii_checked.c
 new file mode 100644
 index 0000000..458a400
@@ -732,3 +1065,47 @@ index 0863210..67ec939 100644
      RUN_TEST(test_numbers);
      RUN_TEST(test_ADD);
      RUN_TEST(test_PROB);
+diff --git a/utils/cheatsheet.py b/utils/cheatsheet.py
+index 2fb07db..294c7bb 100755
+--- a/utils/cheatsheet.py
++++ b/utils/cheatsheet.py
+@@ -85,7 +85,8 @@ OPS_SECTIONS = {
+         ("wslashsynth",   "W/2.0 synth",     True, False),
+         ("disting",       "Disting EX",      True, False),
+         ("matrixarchate", "Matrixarchate",  False,  True),
+-        ("i2c2midi",      "I2C2MIDI",       False, False)
++        ("i2c2midi",      "I2C2MIDI",        True, False),
++        ("phz",           "Phazerville",    False, False)
+     ]
+ }
+ 
+diff --git a/utils/common/__init__.py b/utils/common/__init__.py
+index f9f8429..b03e4d6 100644
+--- a/utils/common/__init__.py
++++ b/utils/common/__init__.py
+@@ -185,6 +185,11 @@ def validate_toml(ops):
+ 
+ 
+ def get_tt_version():
++    # Companion source archives have no Git metadata. Use the firmware label.
++    version_file = path.join(_THIS_DIR, "../../PHZ_VERSION")
++    if path.isfile(version_file):
++        with open(version_file) as version:
++            return {"tag": version.read().strip(), "hash": ""}
+     tag = subprocess.check_output(["git", "describe", "--tags"]) \
+                     .decode("utf-8").split("-")[0]
+     hash = subprocess.check_output(["git", "describe",
+diff --git a/utils/docs.py b/utils/docs.py
+index 7218bd3..f83daa9 100755
+--- a/utils/docs.py
++++ b/utils/docs.py
+@@ -67,7 +67,8 @@ OPS_SECTIONS = [
+     "wslashsynth",
+     "disting",
+     "matrixarchate",
+-    "i2c2midi"
++    "i2c2midi",
++    "phz"
+ ]
+ 
+ 

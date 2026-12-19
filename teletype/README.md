@@ -1,17 +1,27 @@
-# Teletype PHZ RC1.1 for Quadrants
+# Teletype PHZ RC1.2 for Quadrants
 
 Use Teletype as the I²C leader to play and read back Quadrants mappings. **Stock Teletype needs this custom firmware for the PHZ operators.** If you use [Crow](../crow/README.md) as the leader, skip this installation. Crow runs the Lua library on stock v4.0.5.
 
 **Bench candidate for monome Teletype with AT32UC3B0512 only.** The build and protocol passed offline tests. A physical Teletype flash, round trip and rollback are still pending. Never load this HEX on an O_C or Crow. The O_C needs the community RC1 Suite with **B · MIDI + I2C** on T41 and an I²C expansion.
 
+**Independent testers** · [Download the RC1.2 tester ZIP](Teletype-v5-PHZ-RC1.2-Quadrants.zip?raw=true) · [ZIP checksum](Teletype-v5-PHZ-RC1.2-Quadrants.zip.sha256?raw=true)
+
+Download both files into the same folder. On macOS run `shasum -a 256 -c Teletype-v5-PHZ-RC1.2-Quadrants.zip.sha256` there. On Linux use `sha256sum -c Teletype-v5-PHZ-RC1.2-Quadrants.zip.sha256`. On Windows compare `Get-FileHash Teletype-v5-PHZ-RC1.2-Quadrants.zip -Algorithm SHA256` with the checksum file. Stop if the hash differs. Extract the ZIP, open `START-HERE.html` and follow the backup instructions before flashing. Record results in `REPORT.txt`. Keep scene exports and recovery images private.
+
 [Download teletype.hex](teletype.hex?raw=true) · [Checksums](SHA256SUMS) · [Matching source](source.tar.gz?raw=true) · [Review the changes](rc1.patch)
+
+## Find PHZ help
+
+Press **Alt-H**, then **Ctrl-F**, enter `PHZ` and press **Enter**. Look for **18/18 PHZ QUADRANTS**. Use the up and down arrows to scroll and **Alt-H** to return. From the first help page you can also use the right arrow to reach page 18.
+
+The [manual](docs/teletype.pdf) covers setup and a Live example on printed pages 169–170. The [I²C cheat sheet](docs/cheatsheet-i2c.pdf) lists all seven operators and four modifiers on page 7. For searchable HTML, download [teletype.html](docs/teletype.html?raw=true) and open it locally. Search for **Phazerville (PHZ)**.
 
 ## Back up before installing
 
 1. Mute monitoring and disconnect downstream outputs. Export the scenes to a **blank FAT USB drive**. Wait for Teletype to finish writing and reading and return to Live. Copy all 32 `tt##s.txt` files to a computer and check the contents. Files named `tt##.txt` on the drive can overwrite scenes on insertion. See [Teletype USB backup](https://github.com/monome/teletype/blob/e390bacdf024f2234e2ade6a4821773b9a80a322/docs/quickstart.md#usb-backup).
 2. Follow [monome’s firmware backup and restore instructions](https://monome.org/docs/modular/update/#teletype) to save the current Teletype image under a separate name. Verify two reads match and are nonempty. Keep the original firmware, calibration information and scene exports somewhere safe. **Flashing erases memory.** Stop if you cannot verify your backup.
 3. Download the raw HEX above and compare `shasum -a 256 teletype.hex` with the first line of [SHA256SUMS](SHA256SUMS). If you cloned the branch, run `shasum -a 256 -c SHA256SUMS` inside this directory instead.
-4. Follow the [monome update procedure](https://monome.org/docs/modular/update/) for Teletype. Use the Teletype restore procedure with this `teletype.hex` as the input image. Keep other DFU devices disconnected. Check for successful programming and verification before restarting. Check for `v5 PHZ RC1.1` at startup and use an empty scene for the first test.
+4. Follow the [monome update procedure](https://monome.org/docs/modular/update/) for Teletype. Use the Teletype restore procedure with this `teletype.hex` as the input image. Keep other DFU devices disconnected. Check for successful programming and verification before restarting. Only confirm a scene overwrite for an intentional first initialization after verifying both backups. Never confirm it during recovery. Check for `v5 PHZ RC1.2` in Live and use an empty scene for the first test.
 
 To roll back, export any new work separately and restore the verified **original** HEX using the same monome procedure. Verify the original scenes and calibration. Keep PHZ scripts separate from stock scenes. Stock Teletype cannot interpret these operators.
 
@@ -75,4 +85,16 @@ docker run --rm -i --platform linux/amd64 --network none --cap-drop=ALL \
 cmp teletype.hex rebuilt.hex
 ```
 
-In a checkout of this branch, run `python3 teletype/check.py` from the repository root with Make, Ragel 6, a C compiler, clang++ and tar. It verifies package hashes and Intel HEX records, builds the Teletype host tests and replays 17 transactions through the RC1 Quadrants receiver with simulated Wire and applets. The HEX ends at `0x8004D8DF` below the scene area at `0x8004E000`. These checks do not measure physical timing or establish preservation across a DFU erase.
+To regenerate the manuals and both cheat sheets, use a new directory and run the following from the folder containing the archive. PDF metadata may vary between builds.
+
+```sh
+mkdir -p regenerated
+docker run --rm -i --platform linux/amd64 --network none --cap-drop=ALL \
+  --security-opt=no-new-privileges --entrypoint /bin/bash \
+  dewb/monome-build@sha256:9446f4113e448dc4a853e3c0711d2d80ed425716e193820ddee923e7ca4023be \
+  -c 'set -e; cd /tmp; tar xzf -; cd teletype-phz-rc1; make -C docs -j2 >&2; tar czf - docs/teletype.html docs/teletype.pdf docs/cheatsheet-i2c.pdf docs/cheatsheet.pdf' \
+  < source.tar.gz > regenerated/docs.tgz
+tar xzf regenerated/docs.tgz -C regenerated
+```
+
+In a checkout of this branch, run `python3 teletype/check.py` from the repository root with Make, Ragel 6, a C compiler, clang++ and tar. It verifies package hashes and Intel HEX records, checks embedded PHZ text, display widths and help searches in both directions, builds the Teletype host tests and replays 17 transactions through the RC1 Quadrants receiver with simulated Wire and applets. The HEX ends at `0x8004DBA7` with 1,112 bytes remaining before the scene area at `0x8004E000`. These checks do not measure physical timing or establish preservation across a DFU erase.

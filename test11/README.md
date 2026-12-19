@@ -1,0 +1,34 @@
+# Phazerville RC1 · Independent T41 test
+
+[**Download the tester ZIP (28 MiB)**](https://raw.githubusercontent.com/rainscadence/O_C-Phazerville/rc1-test11/test11/Phazerville-RC1-9feda72b-T41-Test11.zip) · [SHA-256 file](https://raw.githubusercontent.com/rainscadence/O_C-Phazerville/rc1-test11/test11/Phazerville-RC1-9feda72b-T41-Test11.zip.sha256) · [Firmware source](https://github.com/rainscadence/O_C-Phazerville/tree/9feda72bfc7518e99c0e1bbde7276d6c78b09463)
+
+**Invited test only.** This unofficial build is awaiting independent verification. Please allow at least an hour to install RC1, try a Quadrants pitch and gate patch with stock Crow, then restore your original stock setup. Use the tester ZIP above. GitHub’s **Code → Download ZIP** downloads the whole branch.
+
+## Check your rig
+
+- Ornate Criminal / O.R.N.8 with Teensy 4.1, I²C expansion, microSD and stock Phazerville PSv2.0.3. Start with no previous I²C fork settings or files, a known saved Quadrants preset and an unused slot in bank 0.
+- Stock Crow 4.0.5 as the only leader, with 0x45 and 0x46 free. The helper runs in RAM. Leave Crow firmware unchanged. No Pi or Teletype required.
+- Two USB data cables, Druid, Teensy Loader, a multi-message SysEx librarian and a read/write MTP client.
+
+## Before flashing
+
+1. Verify the ZIP against this SHA-256. Run the command for your system in the download folder.
+
+   ```text
+   b7db91fbfdfd762708a21c13d39f6973bcc17e9e42e85ceb3f8d166a87fc85b6
+   ```
+
+   | System | Command |
+   | --- | --- |
+   | macOS | `shasum -a 256 Phazerville-RC1-9feda72b-T41-Test11.zip` |
+   | Linux | `sha256sum Phazerville-RC1-9feda72b-T41-Test11.zip` |
+   | PowerShell | `Get-FileHash -Algorithm SHA256 Phazerville-RC1-9feda72b-T41-Test11.zip` |
+
+2. Extract the entire kit, open **START-HERE.html** locally and read the recovery steps first. Copy **REPORT.txt** outside the extracted folder. Use **VERIFY.txt** to check the contents.
+3. Get the [official PSv2.0.3 T41 recovery image](https://github.com/djphazer/O_C-Phazerville/releases/tag/PSv2.0.3). Both HEX files show v2.0.3. The install filename ends in **9feda72b.hex** and recovery ends in **7024f9d8b.hex**. Keep them separate. Stop unless both images and your own Data, Calibration, internal storage and SD backups are verified.
+
+## What to report
+
+Follow the guide through first boot in **B · MIDI + I2C**, first Off, opt-in, mapped readback, cold recall, saved Off and verified stock rollback. Keep monitoring muted and signal jacks unpatched. Mode X provides file transfer. Restoring stock requires the official firmware.
+
+Return **REPORT.txt** privately to the person who invited you, including the first unclear or failed step if you stop early. Please keep backups, device identifiers and personal paths private.

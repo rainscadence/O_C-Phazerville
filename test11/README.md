@@ -1,12 +1,13 @@
 # Phazerville RC1 · Independent T41 test
 
-[**Download the tester ZIP (28 MiB)**](https://raw.githubusercontent.com/rainscadence/O_C-Phazerville/rc1-test11/test11/Phazerville-RC1-9feda72b-T41-Test11.zip) · [SHA-256 file](https://raw.githubusercontent.com/rainscadence/O_C-Phazerville/rc1-test11/test11/Phazerville-RC1-9feda72b-T41-Test11.zip.sha256) · [Firmware source](https://github.com/rainscadence/O_C-Phazerville/tree/9feda72bfc7518e99c0e1bbde7276d6c78b09463)
+[**Download the tester ZIP (28 MiB)**](https://raw.githubusercontent.com/rainscadence/O_C-Phazerville/rc1-test11/test11/Phazerville-RC1-9feda72b-T41-Test11.zip?v=13a588c7) · [SHA-256 file](https://raw.githubusercontent.com/rainscadence/O_C-Phazerville/rc1-test11/test11/Phazerville-RC1-9feda72b-T41-Test11.zip.sha256?v=13a588c7) · [Firmware source](https://github.com/rainscadence/O_C-Phazerville/tree/9feda72bfc7518e99c0e1bbde7276d6c78b09463)
 
 **Invited test only.** This unofficial build is awaiting independent verification. Please allow at least an hour to install RC1, try a Quadrants pitch and gate patch with stock Crow, then restore your original stock setup. Use the tester ZIP above. GitHub’s **Code → Download ZIP** downloads the whole branch.
 
 ## Check your rig
 
-- Ornate Criminal / O.R.N.8 with Teensy 4.1, I²C expansion, microSD and stock Phazerville PSv2.0.3. Start with no previous I²C fork settings or files, a known saved Quadrants preset and an unused slot in bank 0.
+- Ornate Criminal / O.R.N.8 with Teensy 4.1, I²C expansion and stock Phazerville PSv2.0.3. Start with no previous I²C fork settings or files, a known saved Quadrants preset and an unused slot in bank 0.
+- **A microSD card is optional.** Keep your current setup through recovery. See the storage checks below.
 - Stock Crow 4.0.5 as the only leader, with 0x45 and 0x46 free. The helper runs in RAM. Leave Crow firmware unchanged. No Pi or Teletype required.
 - Two USB data cables, Druid, Teensy Loader, a multi-message SysEx librarian and a read/write MTP client.
 
@@ -15,7 +16,7 @@
 1. Verify the ZIP against this SHA-256. Run the command for your system in the download folder.
 
    ```text
-   b7db91fbfdfd762708a21c13d39f6973bcc17e9e42e85ceb3f8d166a87fc85b6
+   13a588c788192479eade3e337d3b81f1bebb0717b3a8a733a1c86beaa2e4525a
    ```
 
    | System | Command |
@@ -25,7 +26,16 @@
    | PowerShell | `Get-FileHash -Algorithm SHA256 Phazerville-RC1-9feda72b-T41-Test11.zip` |
 
 2. Extract the entire kit, open **START-HERE.html** locally and read the recovery steps first. Copy **REPORT.txt** outside the extracted folder. Use **VERIFY.txt** to check the contents.
-3. Get the [official PSv2.0.3 T41 recovery image](https://github.com/djphazer/O_C-Phazerville/releases/tag/PSv2.0.3). Both HEX files show v2.0.3. The install filename ends in **9feda72b.hex** and recovery ends in **7024f9d8b.hex**. Keep them separate. Stop unless both images and your own Data, Calibration, internal storage and SD backups are verified.
+3. Get the [official PSv2.0.3 T41 recovery image](https://github.com/djphazer/O_C-Phazerville/releases/tag/PSv2.0.3). Both HEX files show v2.0.3. The install filename ends in **9feda72b.hex** and recovery ends in **7024f9d8b.hex**. Keep them separate. Verify both images, both SysEx exports (Data and Calibration) and the storage backups below before flashing.
+
+## Storage checks in mode X
+
+| Starting setup | Back up twice and verify again after rollback |
+| --- | --- |
+| No microSD card | Internal flash (`Internal_LFS`). Mark SD checks N/A. |
+| microSD installed | Internal flash (`Internal_LFS`) and the card (`SD_Card`) in separate folders. |
+
+Stop if an expected volume is missing or unreadable. Leave an installed card in place. You only need to test your existing setup.
 
 ## What to report
 

@@ -1,6 +1,6 @@
 # Phazerville RC1 · Independent T41 test
 
-[**Download the tester ZIP (28 MiB)**](https://raw.githubusercontent.com/rainscadence/O_C-Phazerville/rc1-test11/test11/Phazerville-RC1-9feda72b-T41-Test11.zip?v=13a588c7) · [SHA-256 file](https://raw.githubusercontent.com/rainscadence/O_C-Phazerville/rc1-test11/test11/Phazerville-RC1-9feda72b-T41-Test11.zip.sha256?v=13a588c7) · [Firmware source](https://github.com/rainscadence/O_C-Phazerville/tree/9feda72bfc7518e99c0e1bbde7276d6c78b09463)
+[**Download the tester ZIP (28 MiB)**](https://raw.githubusercontent.com/rainscadence/O_C-Phazerville/rc1-test11/test11/Phazerville-RC1-9feda72b-T41-Test11.zip?v=56c80238) · [SHA-256 file](https://raw.githubusercontent.com/rainscadence/O_C-Phazerville/rc1-test11/test11/Phazerville-RC1-9feda72b-T41-Test11.zip.sha256?v=56c80238) · [Firmware source](https://github.com/rainscadence/O_C-Phazerville/tree/9feda72bfc7518e99c0e1bbde7276d6c78b09463)
 
 **Invited test only.** This unofficial build is awaiting independent verification. Please allow at least an hour to install RC1, try a Quadrants pitch and gate patch with stock Crow, then restore your original stock setup. Use the tester ZIP above. GitHub’s **Code → Download ZIP** downloads the whole branch.
 
@@ -8,7 +8,7 @@
 
 - Ornate Criminal / O.R.N.8 with Teensy 4.1, I²C expansion and stock Phazerville PSv2.0.3. Start with no previous I²C fork settings or files, a known saved Quadrants preset and an unused slot in bank 0.
 - **A microSD card is optional.** Keep your current setup through recovery. See the storage checks below.
-- Stock Crow 4.0.5 as the only leader, with 0x45 and 0x46 free. The helper runs in RAM. Leave Crow firmware unchanged. No Pi or Teletype required.
+- Stock Crow 4.0.5 as the only active leader, including at startup. Crow and O_C alone are easiest to diagnose. Other followers can stay connected if you know their addresses and none use `0x45` or `0x46`. Stop before probing if unsure. Record your setup in **REPORT.txt**. See [monome’s ii guide](https://monome.org/docs/modular/ii). The helper runs in RAM. Leave Crow firmware unchanged. No Pi or Teletype required.
 - Two USB data cables, Druid, Teensy Loader, a multi-message SysEx librarian and a read/write MTP client.
 
 ## Before flashing
@@ -16,7 +16,7 @@
 1. Verify the ZIP against this SHA-256. Run the command for your system in the download folder.
 
    ```text
-   13a588c788192479eade3e337d3b81f1bebb0717b3a8a733a1c86beaa2e4525a
+   56c802388983619b419a01f016d110134af383c58b3cfc3ab9d540370e102627
    ```
 
    | System | Command |
@@ -27,6 +27,10 @@
 
 2. Extract the entire kit, open **START-HERE.html** locally and read the recovery steps first. Copy **REPORT.txt** outside the extracted folder. Use **VERIFY.txt** to check the contents.
 3. Get the [official PSv2.0.3 T41 recovery image](https://github.com/djphazer/O_C-Phazerville/releases/tag/PSv2.0.3). Both HEX files show v2.0.3. The install filename ends in **9feda72b.hex** and recovery ends in **7024f9d8b.hex**. Keep them separate. Verify both images, both SysEx exports (Data and Calibration) and the storage backups below before flashing.
+
+## Official procedures
+
+Follow Phazerville’s [Backup / Restore](https://firmware.phazerville.com/Backup-and-Restore), [Saving State](https://firmware.phazerville.com/Saving-State) and [Installation · Method A](https://firmware.phazerville.com/Installation#method-a). Use the T41 export sizes in **VERIFY.txt** and the two exact images above. SysEx does not cover the files below.
 
 ## Storage checks in mode X
 

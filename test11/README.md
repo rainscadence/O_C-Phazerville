@@ -1,22 +1,22 @@
 # Phazerville RC1 · Independent T41 test
 
-[**Download the tester ZIP (28 MiB)**](https://raw.githubusercontent.com/rainscadence/O_C-Phazerville/rc1-test11/test11/Phazerville-RC1-9feda72b-T41-Test11.zip?v=56c80238) · [SHA-256 file](https://raw.githubusercontent.com/rainscadence/O_C-Phazerville/rc1-test11/test11/Phazerville-RC1-9feda72b-T41-Test11.zip.sha256?v=56c80238) · [Firmware source](https://github.com/rainscadence/O_C-Phazerville/tree/9feda72bfc7518e99c0e1bbde7276d6c78b09463)
+[**Download the tester ZIP (28 MiB)**](https://raw.githubusercontent.com/rainscadence/O_C-Phazerville/rc1-test11/test11/Phazerville-RC1-9feda72b-T41-Test11.zip?v=065776a6) · [SHA-256 file](https://raw.githubusercontent.com/rainscadence/O_C-Phazerville/rc1-test11/test11/Phazerville-RC1-9feda72b-T41-Test11.zip.sha256?v=065776a6) · [Firmware source](https://github.com/rainscadence/O_C-Phazerville/tree/9feda72bfc7518e99c0e1bbde7276d6c78b09463)
 
-**Invited test only.** This unofficial build is awaiting independent verification. Please allow at least an hour to install RC1, try a Quadrants pitch and gate patch with stock Crow, then restore your original stock setup. Use the tester ZIP above. GitHub’s **Code → Download ZIP** downloads the whole branch.
+**Invited test only.** This unofficial build is awaiting independent verification. Please allow at least an hour to install RC1, try a Quadrants patch by typing commands and running your own Lua script on stock Crow, then restore your original stock setup. Use the tester ZIP above. GitHub’s **Code → Download ZIP** downloads the whole branch.
 
 ## Check your rig
 
 - Ornate Criminal / O.R.N.8 with Teensy 4.1, I²C expansion and stock Phazerville PSv2.0.3. Start with no previous I²C fork settings or files, a known saved Quadrants preset and an unused slot in bank 0.
 - **A microSD card is optional.** Keep your current setup through recovery. See the storage checks below.
 - Stock Crow 4.0.5 as the only active leader, including at startup. Crow and O_C alone are easiest to diagnose. Other followers can stay connected if you know their addresses and none use `0x45` or `0x46`. Stop before probing if unsure. Record your setup in **REPORT.txt**. See [monome’s ii guide](https://monome.org/docs/modular/ii). The helper runs in RAM. Leave Crow firmware unchanged. No Pi or Teletype required.
-- Two USB data cables, Druid, Teensy Loader, a multi-message SysEx librarian and a read/write MTP client.
+- Two USB data cables, [Druid](https://github.com/monome/druid), Teensy Loader, a plain-text editor, a multi-message SysEx librarian and a read/write MTP client.
 
 ## Before flashing
 
 1. Verify the ZIP against this SHA-256. Run the command for your system in the download folder.
 
    ```text
-   56c802388983619b419a01f016d110134af383c58b3cfc3ab9d540370e102627
+   065776a6bef963587a2583cbc2bdf77c47d677ac747fffe42ceec30728281199
    ```
 
    | System | Command |
@@ -41,8 +41,14 @@ Follow Phazerville’s [Backup / Restore](https://firmware.phazerville.com/Backu
 
 Stop if an expected volume is missing or unreadable. Leave an installed card in place. You only need to test your existing setup.
 
+## What you will play
+
+Enter the commands yourself in Druid. The computer talks to Crow over USB. Crow writes pitch and gate to the Quadrants inputs over I²C and reads the two applet outputs back. Try negative CV, a normalized value and a short pulse, then make a copy of the helper and add a four-note riff. The guide includes the code. No Crow firmware change or permanent upload is needed.
+
+**Listening is optional.** Step 08d uses an oscillator, envelope, VCA and monitoring path. You can complete the rest with just the two modules and a computer. Record what you actually heard or mark listening N/A.
+
 ## What to report
 
-Follow the guide through first boot in **B · MIDI + I2C**, first Off, opt-in, mapped readback, cold recall, saved Off and verified stock rollback. Keep monitoring muted and signal jacks unpatched. Mode X provides file transfer. Restoring stock requires the official firmware.
+Follow the guide through first boot in **B · MIDI + I2C**, first Off, opt-in, mapped readback, cold recall, saved Off and verified stock rollback. Keep monitoring muted and signal jacks unpatched except during 08d. Mute again and remove the patch before cold recall. Mode X provides file transfer. Restoring stock requires the official firmware.
 
 Return **REPORT.txt** privately to the person who invited you, including the first unclear or failed step if you stop early. Please keep backups, device identifiers and personal paths private.

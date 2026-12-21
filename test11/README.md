@@ -1,5 +1,9 @@
 # Phazerville RC1 · Independent T41 test
 
+With RC1, a Lua script on Crow can play a melody through Phazerville’s Quadrants app. Crow sends pitch and gate over I²C, leaving its four physical outputs free for the rest of your patch.
+
+You’ll write a four-note riff in Step 08c. In the optional listening patch (08d), O_C output A controls an oscillator’s pitch and output C triggers an envelope for each note. Run `my_riff()` in Druid and, with the oscillator tuned to C, you’ll hear **C → G → E♭ → C**. The last note lands an octave above the first.
+
 [**Download the tester ZIP (28 MiB)**](https://raw.githubusercontent.com/rainscadence/O_C-Phazerville/2032c4e6290c2383febbfb4e921164f4017f0353/test11/Phazerville-RC1-9feda72b-T41-Test11.zip) · [SHA-256 file](https://raw.githubusercontent.com/rainscadence/O_C-Phazerville/2032c4e6290c2383febbfb4e921164f4017f0353/test11/Phazerville-RC1-9feda72b-T41-Test11.zip.sha256) · [Firmware source](https://github.com/rainscadence/O_C-Phazerville/tree/9feda72bfc7518e99c0e1bbde7276d6c78b09463)
 
 **Invited test only.** This unofficial build is awaiting independent verification. Please allow at least an hour to install RC1, try a Quadrants patch by typing commands and running your own Lua script on stock Crow, then restore your original stock setup. Use the tester ZIP above. GitHub’s **Code → Download ZIP** downloads the whole branch.

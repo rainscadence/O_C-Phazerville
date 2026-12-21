@@ -4,23 +4,24 @@ With RC1, a Lua script on Crow can play a melody through Phazerville’s Quadran
 
 You’ll write a four-note riff in Step 08c. In the optional listening patch (08d), O_C output A controls an oscillator’s pitch and output C triggers an envelope for each note. Run `my_riff()` in Druid and, with the oscillator tuned to C, you’ll hear **C → G → E♭ → C**. The last note lands an octave above the first.
 
-[**Download the tester ZIP (28 MiB)**](https://raw.githubusercontent.com/rainscadence/O_C-Phazerville/2032c4e6290c2383febbfb4e921164f4017f0353/test11/Phazerville-RC1-9feda72b-T41-Test11.zip) · [SHA-256 file](https://raw.githubusercontent.com/rainscadence/O_C-Phazerville/2032c4e6290c2383febbfb4e921164f4017f0353/test11/Phazerville-RC1-9feda72b-T41-Test11.zip.sha256) · [Firmware source](https://github.com/rainscadence/O_C-Phazerville/tree/9feda72bfc7518e99c0e1bbde7276d6c78b09463)
+[**Download the tester ZIP (28 MiB)**](https://raw.githubusercontent.com/rainscadence/O_C-Phazerville/a91040f1f02ff9cacd8b7c535903a04da09a96e2/test11/Phazerville-RC1-9feda72b-T41-Test11.zip) · [SHA-256 file](https://raw.githubusercontent.com/rainscadence/O_C-Phazerville/a91040f1f02ff9cacd8b7c535903a04da09a96e2/test11/Phazerville-RC1-9feda72b-T41-Test11.zip.sha256) · [Firmware source](https://github.com/rainscadence/O_C-Phazerville/tree/9feda72bfc7518e99c0e1bbde7276d6c78b09463)
 
 **Invited test only.** This unofficial build is awaiting independent verification. Please allow at least an hour to install RC1, try a Quadrants patch by typing commands and running your own Lua script on stock Crow, then restore your original stock setup. Use the tester ZIP above. GitHub’s **Code → Download ZIP** downloads the whole branch.
 
 ## Check your rig
 
-- Ornate Criminal / O.R.N.8 with Teensy 4.1, I²C expansion and stock Phazerville PSv2.0.3. Start with no previous I²C fork settings or files, a known saved Quadrants preset and an unused slot in bank 0.
+- **All compatible Teensy 4.1 O_C variants are welcome.** Your calibrated module must run stock Phazerville PSv2.0.3 (T41 build `7024f9d8b`) with Quadrants and have a Crow-compatible ii/I²C port, built in or on an expansion. Check your builder’s pinout and electrical specifications. Please report the model and revision so we can track which variants have been tested.
+- Start with a known saved Quadrants preset, Auto-save off, a free slot in bank 0 and no previous I²C fork settings or files. Step 01 in **START-HERE.html** walks you through the hardware, software, firmware, preset and wiring checks before you flash anything.
 - **A microSD card is optional.** Keep your current setup through recovery. See the storage checks below.
 - Stock Crow 4.0.5 as the only active leader, including at startup. Crow and O_C alone are easiest to diagnose. Other followers can stay connected if you know their addresses and none use `0x45` or `0x46`. Stop before probing if unsure. Record your setup in **REPORT.txt**. See [monome’s ii guide](https://monome.org/docs/modular/ii). The helper runs in RAM. Leave Crow firmware unchanged. No Pi or Teletype required.
-- Two USB data cables, [Druid](https://github.com/monome/druid), Teensy Loader, a plain-text editor, a multi-message SysEx librarian and a read/write MTP client.
+- A three-wire ii cable, two USB data cables, [Druid](https://github.com/monome/druid), [Teensy Loader](https://www.pjrc.com/teensy/loader.html), a plain-text editor, a multi-message SysEx librarian and a read/write MTP client.
 
 ## Before flashing
 
 1. Verify the ZIP against this SHA-256. Run the command for your system in the download folder.
 
    ```text
-   87b468671f7c97dc33bd4acd8332369e8743efeea31c3efbd89459ecab646171
+   cdbc4051bca0b4814672e3f79f02a5bdb5646250bc25608cff0b780eae7c9278
    ```
 
    | System | Command |

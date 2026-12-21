@@ -1,6 +1,6 @@
 # Phazerville RC1 · Independent T41 test
 
-[**Download the tester ZIP (28 MiB)**](https://raw.githubusercontent.com/rainscadence/O_C-Phazerville/rc1-test11/test11/Phazerville-RC1-9feda72b-T41-Test11.zip?v=065776a6) · [SHA-256 file](https://raw.githubusercontent.com/rainscadence/O_C-Phazerville/rc1-test11/test11/Phazerville-RC1-9feda72b-T41-Test11.zip.sha256?v=065776a6) · [Firmware source](https://github.com/rainscadence/O_C-Phazerville/tree/9feda72bfc7518e99c0e1bbde7276d6c78b09463)
+[**Download the tester ZIP (28 MiB)**](https://raw.githubusercontent.com/rainscadence/O_C-Phazerville/rc1-test11/test11/Phazerville-RC1-9feda72b-T41-Test11.zip?v=87b46867) · [SHA-256 file](https://raw.githubusercontent.com/rainscadence/O_C-Phazerville/rc1-test11/test11/Phazerville-RC1-9feda72b-T41-Test11.zip.sha256?v=87b46867) · [Firmware source](https://github.com/rainscadence/O_C-Phazerville/tree/9feda72bfc7518e99c0e1bbde7276d6c78b09463)
 
 **Invited test only.** This unofficial build is awaiting independent verification. Please allow at least an hour to install RC1, try a Quadrants patch by typing commands and running your own Lua script on stock Crow, then restore your original stock setup. Use the tester ZIP above. GitHub’s **Code → Download ZIP** downloads the whole branch.
 
@@ -16,7 +16,7 @@
 1. Verify the ZIP against this SHA-256. Run the command for your system in the download folder.
 
    ```text
-   065776a6bef963587a2583cbc2bdf77c47d677ac747fffe42ceec30728281199
+   87b468671f7c97dc33bd4acd8332369e8743efeea31c3efbd89459ecab646171
    ```
 
    | System | Command |
